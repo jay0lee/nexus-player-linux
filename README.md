@@ -85,3 +85,10 @@ Detailed technical write-ups covering everything that made this work:
 
 > [!NOTE]
 > **Proprietary Firmware Blobs Not Included:** Broadcom `BCM4354` Wi-Fi/Bluetooth firmware (`brcmfmac4354-sdio.{bin,txt,clm_blob}`, `BCM.hcd`) is proprietary and must be extracted from your own Nexus Player's stock Android `system`/`factory` partitions during the backup step (covered in [docs/installation-guide.md](docs/installation-guide.md)).
+
+---
+
+## Credits & AI Collaboration Disclaimer
+
+This project was engineered, debugged, and validated end-to-end on real ASUS/Google Nexus Player (`fugu`) hardware by the repository owner working collaboratively with **Gemini 4 Carbon** and **Gemini 4 Neon** — from dumping and decoding live Intel SFI tables, authoring the `135/135` `fwts`-passing U-Boot SFI → ACPI `6.6` bridge, and reverse-engineering the Shady Cove PMIC / DWC3 USB gadget registers, to implementing `500 MHz – 1.833 GHz` Moorefield `intel_pstate` scaling and CPA-safe loadable `.ko` modules on mainline Linux `6.18.67` LTS. Every patch, ACPI table, boot image, and benchmark in this repository was compiled and verified live on physical hardware.
+

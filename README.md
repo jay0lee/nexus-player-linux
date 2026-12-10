@@ -73,10 +73,12 @@ Detailed technical write-ups covering everything that made this work:
 │   ├── patches/0001-fugu-moorefield-linux-6.18.67.patch  # Patch against vanilla Linux 6.18.67 LTS
 │   └── fugu-6.18.67.config                       # Verified kernel .config (built-in boot + loadable .ko modules)
 └── scripts/
+    ├── prepare_emmc_in_twrp.sh                   # End-to-end TWRP eMMC prep & U-Boot flasher
+    ├── append_brcm_firmware.sh                   # Appends user-extracted BCM4354 blobs to blob-free initrd
     ├── mkbootimg_fugu.py                         # AOSP boot.img packer (packs U-Boot as second stage)
     ├── decode_sfi.py                             # Intel SFI table decoder
     ├── build_kernel.sh                           # Kernel configuration & cross-build helper
-    ├── build_ubuntu_initrd.sh                    # Minimal Ubuntu initramfs builder (e2fsck + firmware)
+    ├── build_ubuntu_initrd.sh                    # Minimal Ubuntu initramfs builder (e2fsck + optional firmware)
     ├── build_installer_images.sh                 # Automated eMMC installer image builder
     ├── ondevice_install_ubuntu.sh                # On-device Ubuntu 26.04 LTS rootfs installer
     ├── package_kernel_deb.sh                     # Debian linux-image-*.deb packager

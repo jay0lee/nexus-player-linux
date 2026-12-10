@@ -145,15 +145,25 @@ Still in the **same TWRP session** from Step 2:
 
 After ~15 seconds, the Nexus Player boots into Linux `6.18.67-fugu` and exposes a **Micro-USB serial console** (`/dev/cu.usbmodem*` on macOS, `/dev/ttyACM0` on Linux) and **Micro-USB Ethernet** (`169.254.77.2` / `10.77.0.2`).
 
-1. Open the serial console from your computer:
+1. **Share internet from your host computer over Micro-USB** *(recommended, since `ubuntu-base` does not have `iw` or `wpasupplicant` installed yet)*:
+   - **Linux host:** Replace `<usb-iface>` with the new USB Ethernet interface from `ip -br link` (e.g. `enx02f067000001`):
+     ```bash
+     sudo ip addr add 10.77.0.1/24 dev <usb-iface>
+     sudo ip link set <usb-iface> up
+     sudo sysctl -w net.ipv4.ip_forward=1
+     sudo iptables -t nat -A POSTROUTING -s 10.77.0.0/24 -j MASQUERADE
+     ```
+   - **macOS host:** Open **System Settings → General → Sharing → Internet Sharing**, share from your active Wi-Fi/Ethernet connection **To computers using: Nexus Player Ubuntu** (or assign `10.77.0.1/24` to that interface and enable NAT). If using macOS Internet Sharing's built-in `192.168.2.x` subnet, run `ip addr add 192.168.2.2/24 dev usb0 && ip route replace default via 192.168.2.1 dev usb0` on the Nexus Player below; for `10.77.0.1`, use `ip route replace default via 10.77.0.1 dev usb0`.
+2. **Open the Micro-USB serial console** from your computer:
    ```bash
    screen /dev/cu.usbmodem* 115200   # Linux: screen /dev/ttyACM0 115200
    ```
-2. Give the Nexus Player temporary internet access (either share your host's internet over the USB Ethernet interface `10.77.0.1` → `ip route add default via 10.77.0.1 dev usb0`, or connect `wlan0`), then run:
+3. **Add the default route via USB and run `fugu-finish-install`** on the Nexus Player:
    ```bash
+   ip route replace default via 10.77.0.1 dev usb0   # or 192.168.2.1 if using macOS Internet Sharing
    fugu-finish-install
    ```
-   This installs `systemd`, `openssh-server`, `wpasupplicant`, `bluez`, and `linux-image-6.18.67-fugu_6.18.67-1_amd64.deb`, configures the default user (`fugu` / `fugu`), `512 MiB` ZRAM swap, `schedutil` (`500 MHz – 1.833 GHz`), and the `FUGUTRY1` watchdog clear service, then **reboots hands-free into full Ubuntu 26.04 LTS**.
+   This installs `systemd`, `openssh-server`, `wpasupplicant`, `bluez`, and `linux-image-6.18.67-fugu_6.18.67-1_amd64.deb`, configures the default user (`fugu` / `fugu`), Micro-USB gadget (`fugu-usb-gadget.service`), `512 MiB` ZRAM swap, `schedutil` (`500 MHz – 1.833 GHz`), Wi-Fi tuning, the 1080p HDMI login banner, and the `FUGUTRY1` watchdog clear service, then **reboots hands-free into full Ubuntu 26.04 LTS**.
 
 ---
 

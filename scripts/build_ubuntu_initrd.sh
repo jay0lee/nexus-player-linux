@@ -1,12 +1,46 @@
-#!/opt/homebrew/bin/bash
+#!/usr/bin/env bash
 set -euo pipefail
 export PATH="/opt/homebrew/opt/gnu-sed/libexec/gnubin:/opt/homebrew/opt/cpio/bin:/opt/homebrew/bin:$PATH"
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$ROOT_DIR/initramfs-work"
 ROOT="$WORK/rootfs-ubuntu-initrd"
-DUMP="$ROOT_DIR/device-dump"
 APKD="$WORK/alpine-pkgs/root"
+BRCM_DIR="${BRCM_DIR:-$ROOT_DIR/brcm-firmware}"
+
+mkdir -p "$WORK" "$APKD"
+
+# Auto-fetch Alpine x86_64 busybox-static + e2fsck on a fresh clone if not cached
+if [ ! -x "$WORK/busybox" ] || [ ! -x "$APKD/sbin/e2fsck" ]; then
+  echo "Fetching Alpine Linux x86_64 busybox-static and e2fsprogs into $WORK..."
+  ALPINE_REPO="https://dl-cdn.alpinelinux.org/alpine/latest-stable/main/x86_64"
+  TMP_APK="$WORK/alpine-apk-cache"
+  mkdir -p "$TMP_APK"
+  curl -fsSL "$ALPINE_REPO/APKINDEX.tar.gz" -o "$TMP_APK/APKINDEX.tar.gz"
+  tar -xzf "$TMP_APK/APKINDEX.tar.gz" -C "$TMP_APK" APKINDEX
+
+  for pkg in busybox-static musl e2fsprogs e2fsprogs-libs libblkid libuuid libeconf; do
+    VER=$(awk -v p="$pkg" '
+      $0 == "P:" p { found=1; next }
+      found && /^V:/ { sub(/^V:/, ""); print; exit }
+      /^$/ { found=0 }
+    ' "$TMP_APK/APKINDEX")
+    if [ -z "$VER" ]; then
+      echo "Note: Alpine package $pkg not found in index, skipping."
+      continue
+    fi
+    APK_FILE="${pkg}-${VER}.apk"
+    if [ ! -f "$TMP_APK/$APK_FILE" ]; then
+      curl -fsSL "$ALPINE_REPO/$APK_FILE" -o "$TMP_APK/$APK_FILE"
+    fi
+    tar -xzf "$TMP_APK/$APK_FILE" -C "$APKD" 2>/dev/null || true
+  done
+
+  if [ -x "$APKD/bin/busybox.static" ]; then
+    cp "$APKD/bin/busybox.static" "$WORK/busybox"
+    chmod 0755 "$WORK/busybox"
+  fi
+fi
 
 rm -rf "$ROOT"
 mkdir -p "$ROOT"/{bin,sbin,usr/bin,usr/sbin,lib,usr/lib,lib/firmware/brcm,etc,proc,sys,dev,run,newroot}
@@ -16,15 +50,23 @@ chmod 0755 "$ROOT/bin/busybox"
 ln -sf busybox "$ROOT/bin/sh"
 
 # Include e2fsck from Alpine musl for clean ext4 boot checks
-cp -a "$APKD/lib/"* "$ROOT/lib/"
+cp -a "$APKD/lib/"* "$ROOT/lib/" 2>/dev/null || true
 mkdir -p "$ROOT/lib64"
 ln -sf ../lib/ld-musl-x86_64.so.1 "$ROOT/lib64/ld-linux-x86-64.so.2" 2>/dev/null || true
-cp -a "$APKD/usr/lib/"lib{ext2fs,com_err,blkid,uuid,e2p,econf}* "$ROOT/usr/lib/"
+cp -a "$APKD/usr/lib/"lib{ext2fs,com_err,blkid,uuid,e2p,econf}* "$ROOT/usr/lib/" 2>/dev/null || true
 cp -a "$APKD/sbin/e2fsck" "$ROOT/sbin/e2fsck" 2>/dev/null || true
 
-# Bundle Broadcom BCM4354 Wi-Fi & Bluetooth firmware + wireless regulatory.db
-# inside initramfs because built-in cfg80211/brcmfmac/hci_bcm probe before switch_root!
-cp -a "$WORK/rootfs/lib/firmware/brcm/"* "$ROOT/lib/firmware/brcm/"
+# Bundle user-extracted Broadcom BCM4354 Wi-Fi & Bluetooth firmware if present
+# (built-in cfg80211/brcmfmac/hci_bcm probe before switch_root).
+# If absent, builds a 100% open-source blob-free initrd; firmware can be appended
+# later with scripts/append_brcm_firmware.sh.
+if [ -d "$BRCM_DIR" ] && [ -n "$(ls -A "$BRCM_DIR" 2>/dev/null)" ]; then
+  cp -a "$BRCM_DIR/"* "$ROOT/lib/firmware/brcm/"
+elif [ -d "$WORK/rootfs/lib/firmware/brcm" ] && [ -n "$(ls -A "$WORK/rootfs/lib/firmware/brcm" 2>/dev/null)" ]; then
+  cp -a "$WORK/rootfs/lib/firmware/brcm/"* "$ROOT/lib/firmware/brcm/"
+else
+  echo "Note: No Broadcom firmware in $BRCM_DIR; building blob-free initrd."
+fi
 cp -a "$WORK/rootfs/lib/firmware/regulatory.db"* "$ROOT/lib/firmware/" 2>/dev/null || true
 
 cat > "$ROOT/init" << 'EOF'

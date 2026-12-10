@@ -171,6 +171,21 @@ fi
 echo "fugu:fugu" | chpasswd
 echo "root:fugu" | chpasswd
 
+mkdir -p /etc/ssh/sshd_config.d /usr/local/sbin
+cat > /etc/ssh/sshd_config.d/50-fugu.conf << 'SSHCONF'
+PasswordAuthentication yes
+SSHCONF
+
+cat > /etc/issue << 'ISSUE'
+========================================================================
+ Ubuntu 26.04 LTS (\s \r \m) — ASUS/Google Nexus Player (fugu)
+ Bootloader: U-Boot SFI -> ACPI   |   Default login: fugu / fugu
+ Wi-Fi (wlan0):              \4{wlan0}
+ USB Gadget (usb0 / SSH):    \4{usb0}  (ttyGS0 serial active)
+========================================================================
+
+ISSUE
+
 cat > /etc/tmpfiles.d/fugu-reboot.conf << 'CONF'
 w /sys/kernel/reboot/type - - - - pci
 CONF
@@ -199,6 +214,85 @@ DHCP=ipv4
 RouteMetric=100
 NET
 
+cat > /usr/local/sbin/fugu-usb-gadget.sh << 'GADGET'
+#!/bin/sh
+mountpoint -q /sys/kernel/config || mount -t configfs configfs /sys/kernel/config 2>/dev/null || true
+UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+[ -n "$UDC" ] || exit 0
+G=/sys/kernel/config/usb_gadget/fugu
+mkdir -p "$G/strings/0x409" "$G/configs/c.1/strings/0x409"
+echo 0x1d6b > "$G/idVendor"
+echo 0x0104 > "$G/idProduct"
+echo 0x0200 > "$G/bcdUSB"
+echo 0xef   > "$G/bDeviceClass"
+echo 0x02   > "$G/bDeviceSubClass"
+echo 0x01   > "$G/bDeviceProtocol"
+echo "FUGU0001"              > "$G/strings/0x409/serialnumber"
+echo "ASUS/Google"           > "$G/strings/0x409/manufacturer"
+echo "Nexus Player Ubuntu"   > "$G/strings/0x409/product"
+echo "ACM+NCM"               > "$G/configs/c.1/strings/0x409/configuration"
+echo 500                     > "$G/configs/c.1/MaxPower"
+mkdir -p "$G/functions/acm.usb0" 2>/dev/null && ln -sf "$G/functions/acm.usb0" "$G/configs/c.1/" || true
+if mkdir -p "$G/functions/ncm.usb0" 2>/dev/null; then
+  echo "02:f0:67:00:00:02" > "$G/functions/ncm.usb0/dev_addr" 2>/dev/null || true
+  echo "02:f0:67:00:00:01" > "$G/functions/ncm.usb0/host_addr" 2>/dev/null || true
+  ln -sf "$G/functions/ncm.usb0" "$G/configs/c.1/" || true
+fi
+echo "$UDC" > "$G/UDC" 2>/dev/null || true
+GADGET
+chmod 0755 /usr/local/sbin/fugu-usb-gadget.sh
+
+cat > /etc/systemd/system/fugu-usb-gadget.service << 'UNIT'
+[Unit]
+Description=Nexus Player ConfigFS USB Serial & Ethernet Gadget
+After=sys-kernel-config.mount
+Before=network-pre.target serial-getty@ttyGS0.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fugu-usb-gadget.sh
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+cat > /usr/local/sbin/fugu-wifi-keeper.sh << 'WIFIKEEPER'
+#!/bin/sh
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+i=0
+while [ ! -d /sys/class/net/wlan0 ] && [ "$i" -lt 30 ]; do
+  sleep 1
+  i=$((i + 1))
+done
+[ -d /sys/class/net/wlan0 ] || exit 0
+iw dev wlan0 set power_save off 2>/dev/null || true
+LAST_IP=""
+while true; do
+  CUR_IP=$(ip -4 -o addr show dev wlan0 scope global 2>/dev/null | awk '{print $4}' | head -n 1)
+  if [ -n "$CUR_IP" ] && [ "$CUR_IP" != "$LAST_IP" ]; then
+    LAST_IP="$CUR_IP"
+    iw dev wlan0 set power_save off 2>/dev/null || true
+    if ! who 2>/dev/null | grep -q ' tty1 '; then
+      systemctl restart getty@tty1.service 2>/dev/null || true
+    fi
+  fi
+  sleep 5
+done
+WIFIKEEPER
+chmod 0755 /usr/local/sbin/fugu-wifi-keeper.sh
+
+cat > /etc/systemd/system/fugu-wifi-tuning.service << 'UNIT'
+[Unit]
+Description=Nexus Player BCM4354 Wi-Fi Power-Save Tuning & tty1 Banner Refresh
+After=systemd-networkd.service
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/fugu-wifi-keeper.sh
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
+UNIT
+
 cat > /etc/systemd/system/fugu-bootguard-clear.service << 'UNIT'
 [Unit]
 Description=Clear Nexus Player U-Boot DRAM Watchdog Bootguard Flag
@@ -217,7 +311,7 @@ Description=Configure 512 MiB ZRAM Swap
 After=local-fs.target
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'echo 536870912 > /sys/block/zram0/disksize && mkswap /dev/zram0 && swapon -p 100 /dev/zram0'
+ExecStart=/bin/sh -c 'echo zstd > /sys/block/zram0/comp_algorithm 2>/dev/null || true; echo 536870912 > /sys/block/zram0/disksize && mkswap /dev/zram0 && swapon -p 100 /dev/zram0'
 RemainAfterExit=yes
 [Install]
 WantedBy=multi-user.target
@@ -225,7 +319,8 @@ UNIT
 
 echo bnep > /etc/modules-load.d/fugu-bt.conf
 systemctl enable systemd-networkd.service systemd-resolved.service ssh.service \
-  serial-getty@ttyGS0.service fugu-bootguard-clear.service fugu-zram.service
+  fugu-usb-gadget.service serial-getty@ttyGS0.service fugu-wifi-tuning.service \
+  fugu-bootguard-clear.service fugu-zram.service
 
 echo "=== [4/4] Restoring systemd as /sbin/init and rebooting into Ubuntu 26.04 LTS ==="
 ln -sf /lib/systemd/systemd /sbin/init

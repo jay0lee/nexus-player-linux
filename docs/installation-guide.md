@@ -18,6 +18,24 @@ This guide walks through converting an **ASUS/Google Nexus Player (`fugu`)** int
 
 ---
 
+## Choose Your Installation Path
+
+You can either **grab the prebuilt 100% open-source binaries** (no compiler needed) or **compile U-Boot and Linux from source**:
+
+- **Option A — Quick Install (Prebuilt Binaries from [GitHub Releases](https://github.com/jay0lee/nexus-player-linux/releases/latest)):**
+  - Complete **Step 1** (Unlock) and **Step 2** (Backup & extract your device's Broadcom `BCM4354` firmware).
+  - Skip Steps 3 & 4! Download `fugu-uboot-standalone-oss.img`, `fugu-uboot-ram-rescue-oss.img`, `initrd-ubuntu-fugu-oss.cpio.gz`, and `linux-image-6.18.67-fugu_6.18.67-1_amd64.deb` from the latest GitHub Release and verify `SHA256SUMS.txt`.
+  - *(Optional, for Wi-Fi & Bluetooth)* Append your own extracted Broadcom `BCM4354` firmware to the blob-free initrd in one command (no recompiling needed):
+    ```bash
+    ./scripts/append_brcm_firmware.sh initrd-ubuntu-fugu-oss.cpio.gz \
+      initramfs-work/rootfs/lib/firmware/brcm \
+      initramfs-work/initrd-ubuntu-fugu.cpio.gz
+    ```
+  - Jump straight to **Step 6** (Install Ubuntu 26.04 LTS onto eMMC).
+- **Option B — Compile Everything from Source:** Follow every step below (`Steps 1–7`) in order.
+
+---
+
 ## Step 1: Unlock the Bootloader
 
 1. Connect the Nexus Player to your computer via Micro-USB.

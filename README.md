@@ -39,6 +39,15 @@ Instead of porting an ancient Android 3.10 BSP kernel, this project chainloads *
 
 ---
 
+## Getting Started: Prebuilt Binaries vs. Build from Source
+
+Choose whichever path fits you best — full instructions for both are in **[docs/installation-guide.md](docs/installation-guide.md)**:
+
+- **Option A — Quick Install (Prebuilt Open-Source Binaries):** Download the 100% open-source, blob-free binaries (`u-boot-fugu.bin`, `vmlinuz-6.18.67-fugu`, `linux-image-6.18.67-fugu_6.18.67-1_amd64.deb`, `initrd-ubuntu-fugu-oss.cpio.gz`, `fugu-uboot-standalone-oss.img`, `fugu-uboot-ram-rescue-oss.img`) directly from **[GitHub Releases](https://github.com/jay0lee/nexus-player-linux/releases/latest)** — no cross-compiler required. Micro-USB SSH/serial, eMMC, 1080p HDMI, `500–1833 MHz` P-states, `coretemp`, `/dev/kvm`, and AES-NI work out of the box; to enable Wi-Fi/Bluetooth, extract your device's Broadcom `BCM4354` blobs from stock Android and append them with `scripts/append_brcm_firmware.sh`.
+- **Option B — Compile Everything from Source:** Apply our clean patches to upstream U-Boot `v2027.01-rc4` and vanilla Linux `6.18.67` LTS using the scripts in `scripts/`.
+
+---
+
 ## Documentation
 
 Detailed technical write-ups covering everything that made this work:

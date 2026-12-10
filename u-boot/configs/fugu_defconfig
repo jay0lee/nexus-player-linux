@@ -1,0 +1,49 @@
+CONFIG_X86=y
+CONFIG_TEXT_BASE=0x10f00000
+CONFIG_SYS_MALLOC_LEN=0x4000000
+CONFIG_NR_DRAM_BANKS=8
+CONFIG_ENV_SIZE=0x10000
+CONFIG_DEFAULT_DEVICE_TREE="fugu"
+CONFIG_SYS_MONITOR_LEN=524288
+CONFIG_SYS_LOAD_ADDR=0x10008000
+CONFIG_VENDOR_INTEL=y
+CONFIG_TARGET_FUGU=y
+CONFIG_SMP=y
+CONFIG_SYS_MONITOR_BASE=0x10f00000
+CONFIG_BOOTDELAY=-2
+CONFIG_USE_BOOTCOMMAND=y
+CONFIG_BOOTCOMMAND="if test -z \"${boot_emmc_first}\" -a -n \"${ram_ksize}\"; then echo \"[FUGU] Launching RAM-bundled Mainline Linux bzImage...\"; zboot ${ram_kaddr} ${ram_ksize} ${ram_raddr} ${ram_rsize}; fi; echo \"[FUGU] Loading Ubuntu from eMMC (mmc 0:b /boot/vmlinuz)...\"; if ext4load mmc 0:b 0x12000000 /boot/vmlinuz; then setenv ksz ${filesize}; setenv bootargs \"${bootargs} root=/dev/mmcblk0p11 rootwait\"; if ext4load mmc 0:b 0x13000000 /boot/initrd.img; then setenv rsz ${filesize}; zboot 0x12000000 ${ksz} 0x13000000 ${rsz}; else zboot 0x12000000 ${ksz}; fi; fi; if test -n \"${ram_ksize}\"; then echo \"[FUGU] eMMC load unavailable; booting fallback kernel in boot partition...\"; setenv bootargs \"${bootargs} root=/dev/mmcblk0p11 rootwait\"; zboot ${ram_kaddr} ${ram_ksize} ${ram_raddr} ${ram_rsize}; fi; echo \"[FUGU] No kernel found; halting.\""
+# CONFIG_BOOTSTD is not set
+# CONFIG_BLOBLIST is not set
+CONFIG_SYS_CBSIZE=2048
+CONFIG_SYS_PBSIZE=2068
+CONFIG_BOARD_EARLY_INIT_R=y
+CONFIG_HUSH_PARSER=y
+CONFIG_SYS_MAXARGS=128
+CONFIG_CMD_CPU=y
+CONFIG_CMD_GPT=y
+CONFIG_CMD_MMC=y
+CONFIG_CMD_PART=y
+# CONFIG_CMD_SCSI is not set
+CONFIG_CMD_TIMER=y
+CONFIG_CMD_HASH=y
+CONFIG_CMD_EXT4=y
+CONFIG_CMD_FAT=y
+CONFIG_CMD_FS_GENERIC=y
+CONFIG_ENV_IS_NOWHERE=y
+CONFIG_CPU=y
+CONFIG_SUPPORT_EMMC_BOOT=y
+CONFIG_DM_USB_GADGET=y
+# CONFIG_USB_HOST_ETHER is not set
+CONFIG_USB_GADGET=y
+CONFIG_USB_GADGET_MANUFACTURER="ASUS"
+CONFIG_USB_GADGET_VENDOR_NUM=0x18d1
+CONFIG_USB_GADGET_PRODUCT_NUM=0x4ee0
+# CONFIG_WDT is not set
+# CONFIG_WDT_TANGIER is not set
+CONFIG_GENERATE_ACPI_TABLE=y
+CONFIG_VIDEO=y
+CONFIG_VIDEO_SIMPLE=y
+CONFIG_CONSOLE_MUX=y
+CONFIG_SYS_CONSOLE_IS_IN_ENV=y
+# CONFIG_BINMAN is not set

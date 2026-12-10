@@ -1,55 +1,21 @@
-# Prerequisites
-*.d
+# Local build trees, sparse disk images, and downloaded archives
+build/
+device-dump/
+initramfs-work/
+ubuntu-rootfs/
+tools/
 
-# Object files
-*.o
-*.ko
-*.obj
-*.elf
+# Generated boot images, rootfs images, and packages
+*.sparseimage
+*.img
+*.ext4
+*.deb
+*.tar.gz
+*.tar.xz
+*.cpio.gz
 
-# Linker output
-*.ilk
-*.map
-*.exp
-
-# Precompiled Headers
-*.gch
-*.pch
-
-# Libraries
-*.lib
-*.a
-*.la
-*.lo
-
-# Shared objects (inc. Windows DLLs)
-*.dll
-*.so
-*.so.*
-*.dylib
-
-# Executables
-*.exe
-*.out
-*.app
-*.i*86
-*.x86_64
-*.hex
-
-# Debug files
-*.dSYM/
-*.su
-*.idb
-*.pdb
-
-# Kernel Module Compile Results
-*.mod*
-*.cmd
-.tmp_versions/
-modules.order
-Module.symvers
-Mkfile.old
-dkms.conf
-
-# debug information files
-*.dwo
+# OS / editor noise
+.DS_Store
+._*
+__pycache__/
+*.pyc

@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-2.0+
+
+if TARGET_FUGU
+
+config SYS_BOARD
+	default "fugu"
+
+config SYS_VENDOR
+	default "intel"
+
+config SYS_SOC
+	default "tangier"
+
+config SYS_MALLOC_LEN
+	default 0x04000000
+
+config TEXT_BASE
+	default 0x10f00000
+
+config ROM_TABLE_ADDR
+	default 0x0e4500
+
+config ROM_TABLE_SIZE
+	default 0x007b00
+
+config BOARD_SPECIFIC_OPTIONS # dummy
+	def_bool y
+	select X86_LOAD_FROM_32_BIT
+	select INTEL_MID
+	select INTEL_TANGIER
+	select BOARD_LATE_INIT
+
+endif

@@ -1,0 +1,208 @@
+diff --git a/arch/x86/cpu/tangier/acpi.c b/arch/x86/cpu/tangier/acpi.c
+index 8ea764f7..497f8fb3 100644
+--- a/arch/x86/cpu/tangier/acpi.c
++++ b/arch/x86/cpu/tangier/acpi.c
+@@ -19,21 +19,32 @@
+ 
+ void acpi_fill_fadt(struct acpi_fadt *fadt)
+ {
+-	fadt->preferred_pm_profile = ACPI_PM_UNSPECIFIED;
++	fadt->preferred_pm_profile = ACPI_PM_APPLIANCE_PC;
++	fadt->minor_revision = 6;
+ 
+ 	fadt->iapc_boot_arch = ACPI_FADT_VGA_NOT_PRESENT |
+ 			       ACPI_FADT_NO_PCIE_ASPM_CONTROL;
+ 	fadt->flags =
+ 		ACPI_FADT_WBINVD |
+ 		ACPI_FADT_POWER_BUTTON | ACPI_FADT_SLEEP_BUTTON |
++		ACPI_FADT_RESET_REGISTER |
+ 		ACPI_FADT_SEALED_CASE | ACPI_FADT_HEADLESS |
+ 		ACPI_FADT_HW_REDUCED_ACPI;
++
++	fadt->reset_reg.space_id = ACPI_ADDRESS_SPACE_IO;
++	fadt->reset_reg.bit_width = 8;
++	fadt->reset_reg.bit_offset = 0;
++	fadt->reset_reg.access_size = ACPI_ACCESS_SIZE_BYTE_ACCESS;
++	fadt->reset_reg.addrl = 0xcf9;
++	fadt->reset_reg.addrh = 0;
++	fadt->reset_value = 0x06;
+ }
+ 
+ void *acpi_fill_madt(struct acpi_madt *madt, struct acpi_ctx *ctx)
+ {
+ 	void *current = ctx->current;
+ 
++	madt->header.revision = 7; /* Sync MADT rev 7 with FADT 6.6 */
+ 	madt->lapic_addr = LAPIC_DEFAULT_BASE;
+ 	madt->flags = ACPI_MADT_PCAT_COMPAT;
+ 
+@@ -68,7 +79,7 @@ static u32 acpi_fill_csrt_dma(struct acpi_csrt_group *grp)
+ 	grp->length = sizeof(struct acpi_csrt_group) + grp->shared_info_length;
+ 	/* TODO: All values below should come from U-Boot DT somehow */
+ 	sprintf((char *)&grp->vendor_id, "%04X", 0x8086);
+-	grp->device_id = 0x11a2;
++	grp->device_id = IS_ENABLED(CONFIG_TARGET_FUGU) ? 0x1497 : 0x11a2;
+ 
+ 	/* Fill the Resource Group Shared Information */
+ 	memset(si, 0, sizeof(*si));
+diff --git a/arch/x86/cpu/tangier/sdram.c b/arch/x86/cpu/tangier/sdram.c
+index 6ce96b05..96e7d10e 100644
+--- a/arch/x86/cpu/tangier/sdram.c
++++ b/arch/x86/cpu/tangier/sdram.c
+@@ -135,6 +135,59 @@ static unsigned int sfi_setup_e820(unsigned int max_entries,
+ 
+ 		if (total == E820MAX)
+ 			break;
++
++		if (IS_ENABLED(CONFIG_TARGET_FUGU) && type == E820_RAM &&
++		    start < 0x0fde7000ULL && end > 0x10000000ULL &&
++		    total + 3 <= E820MAX) {
++			/* Carve out fugu ramoops buffer (0x219000 @ 0x0fde7000) */
++			entries[total].addr = start;
++			entries[total].size = 0x0fde7000ULL - start;
++			entries[total].type = E820_RAM;
++			total++;
++
++			entries[total].addr = 0x0fde7000ULL;
++			entries[total].size = 0x00219000ULL;
++			entries[total].type = E820_RESERVED;
++			total++;
++
++			entries[total].addr = 0x10000000ULL;
++			entries[total].size = end - 0x10000000ULL;
++			entries[total].type = E820_RAM;
++			total++;
++			continue;
++		}
++
++		if (IS_ENABLED(CONFIG_TARGET_FUGU) && type == E820_RAM &&
++		    gd->arch.table_start_high &&
++		    start < gd->arch.table_start_high &&
++		    end > gd->arch.table_start_high &&
++		    total + 3 <= E820MAX) {
++			u64 acpi_start = gd->arch.table_start_high & ~0xfffULL;
++			u64 acpi_end = ((gd->arch.table_end_high ?
++					 gd->arch.table_end_high :
++					 (acpi_start + 0x40000ULL)) + 0xffffULL) & ~0xfffULL;
++			if (acpi_end > end)
++				acpi_end = end;
++
++			if (acpi_start > start) {
++				entries[total].addr = start;
++				entries[total].size = acpi_start - start;
++				entries[total].type = E820_RAM;
++				total++;
++			}
++			entries[total].addr = acpi_start;
++			entries[total].size = acpi_end - acpi_start;
++			entries[total].type = E820_ACPI;
++			total++;
++			if (end > acpi_end) {
++				entries[total].addr = acpi_end;
++				entries[total].size = end - acpi_end;
++				entries[total].type = E820_RAM;
++				total++;
++			}
++			continue;
++		}
++
+ 		entries[total].addr = start;
+ 		entries[total].size = size;
+ 		entries[total].type = type;
+diff --git a/arch/x86/dts/Makefile b/arch/x86/dts/Makefile
+index 725991e2..05cebca3 100644
+--- a/arch/x86/dts/Makefile
++++ b/arch/x86/dts/Makefile
+@@ -12,6 +12,7 @@ dtb-y += bayleybay.dtb \
+ 	crownbay.dtb \
+ 	dfi-bt700-q7x-151.dtb \
+ 	edison.dtb \
++	fugu.dtb \
+ 	efi-x86_app.dtb \
+ 	efi-x86_payload.dtb \
+ 	galileo.dtb \
+diff --git a/arch/x86/include/asm/arch-tangier/iomap.h b/arch/x86/include/asm/arch-tangier/iomap.h
+index b0fc03e0..87e8558f 100644
+--- a/arch/x86/include/asm/arch-tangier/iomap.h
++++ b/arch/x86/include/asm/arch-tangier/iomap.h
+@@ -4,7 +4,11 @@
+ #ifndef _TANGIER_IOMAP_H
+ #define _TANGIER_IOMAP_H
+ 
++#ifdef CONFIG_TARGET_FUGU
++#define MCFG_BASE_ADDRESS	0x3f600000
++#else
+ #define MCFG_BASE_ADDRESS	0x3f500000
++#endif
+ #define MCFG_BASE_SIZE		0x00100000
+ 
+ #endif	/* _TANGIER_IOMAP_H */
+diff --git a/arch/x86/include/asm/byteorder.h b/arch/x86/include/asm/byteorder.h
+index 2f13a1d6..84a0eae3 100644
+--- a/arch/x86/include/asm/byteorder.h
++++ b/arch/x86/include/asm/byteorder.h
+@@ -3,7 +3,7 @@
+ 
+ #include <asm/types.h>
+ 
+-#ifdef __GNUC__
++#if defined(__GNUC__) && (defined(__i386__) || defined(__x86_64__))
+ 
+ static __inline__ __u32 ___arch__swab32(__u32 x)
+ {
+diff --git a/arch/x86/lib/zimage.c b/arch/x86/lib/zimage.c
+index a5f2231a..8a62c8dd 100644
+--- a/arch/x86/lib/zimage.c
++++ b/arch/x86/lib/zimage.c
+@@ -359,6 +359,10 @@ int setup_zimage(struct boot_params *setup_base, char *cmd_line, int auto_boot,
+ 	log_debug("Setup devicetree\n");
+ 	setup_device_tree(hdr, (const void *)env_get_hex("fdtaddr", 0));
+ 	setup_video(&setup_base->screen_info);
++	if (IS_ENABLED(CONFIG_TARGET_FUGU)) {
++		setup_base->screen_info.orig_video_isVGA = VIDEO_TYPE_EFI;
++		setup_base->screen_info.lfb_size = 1920 * 1080 * 4;
++	}
+ 
+ 	if (IS_ENABLED(CONFIG_EFI_STUB))
+ 		setup_efi_info(&setup_base->efi_info);
+diff --git a/board/intel/Kconfig b/board/intel/Kconfig
+index 7b16ec4d..fe96afac 100644
+--- a/board/intel/Kconfig
++++ b/board/intel/Kconfig
+@@ -49,6 +49,14 @@ config TARGET_EDISON
+ 	  Atom Tangier CPU, 1 GB RAM integrated on package. There is also 4 GB
+ 	  eMMC flash on board, Wi-Fi, Bluetooth 4 and USB controllers.
+ 
++config TARGET_FUGU
++	bool "ASUS/Google Nexus Player (fugu)"
++	help
++	  This is the Google/ASUS Nexus Player (fugu) powered by a quad-core
++	  Intel Atom Z3560 (Moorefield / Anniedale) SoC with 1 GB RAM, 8 GB
++	  eMMC, Broadcom BCM4354 Wi-Fi/BT, DWC3 USB, and 1080p HDMI. U-Boot
++	  chainloads from droidboot and translates SFI tables to ACPI.
++
+ config TARGET_GALILEO
+ 	bool "Galileo"
+ 	help
+@@ -93,6 +101,7 @@ source "board/intel/cherryhill/Kconfig"
+ source "board/intel/cougarcanyon2/Kconfig"
+ source "board/intel/crownbay/Kconfig"
+ source "board/intel/edison/Kconfig"
++source "board/intel/fugu/Kconfig"
+ source "board/intel/galileo/Kconfig"
+ source "board/intel/minnowmax/Kconfig"
+ source "board/intel/slimbootloader/Kconfig"
+diff --git a/drivers/video/simplefb.c b/drivers/video/simplefb.c
+index ba08fc04..e7db0af9 100644
+--- a/drivers/video/simplefb.c
++++ b/drivers/video/simplefb.c
+@@ -9,7 +9,9 @@
+ #include <log.h>
+ #include <video.h>
+ #include <asm/global_data.h>
++#ifdef CONFIG_ARM64
+ #include <asm/system.h>
++#endif
+ #include <linux/sizes.h>
+ 
+ static int simple_video_probe(struct udevice *dev)

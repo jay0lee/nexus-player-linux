@@ -1,0 +1,252 @@
+#!/usr/bin/env bash
+# Prepare the Nexus Player (fugu) eMMC for Ubuntu 26.04 LTS while booted into TWRP.
+# Works identically whether dist/ came from GitHub Release prebuilt binaries (Option A)
+# or from compiling U-Boot & Linux from source (Option B).
+#
+# Expected files in ./dist/ (override with DIST_DIR=...):
+#   - fugu-uboot-standalone-oss.img  (or fugu-uboot-standalone.img)
+#   - initrd-ubuntu-fugu-oss.cpio.gz (or initrd-ubuntu-fugu.cpio.gz)
+#   - vmlinuz-6.18.67-fugu
+#   - linux-image-6.18.67-fugu_6.18.67-1_amd64.deb
+#
+# Optional:
+#   - BRCM_DIR=./brcm-firmware  (user-extracted Broadcom BCM4354 Wi-Fi/BT firmware)
+#   - UBUNTU_TARBALL=./ubuntu-base-26.04-base-amd64.tar.gz
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+DIST_DIR="${DIST_DIR:-$ROOT_DIR/dist}"
+BRCM_DIR="${BRCM_DIR:-$ROOT_DIR/brcm-firmware}"
+UBUNTU_TARBALL="${UBUNTU_TARBALL:-$ROOT_DIR/ubuntu-base-26.04-base-amd64.tar.gz}"
+
+STANDALONE_IMG="$DIST_DIR/fugu-uboot-standalone-oss.img"
+[ -f "$DIST_DIR/fugu-uboot-standalone.img" ] && STANDALONE_IMG="$DIST_DIR/fugu-uboot-standalone.img"
+
+BASE_INITRD="$DIST_DIR/initrd-ubuntu-fugu-oss.cpio.gz"
+[ -f "$DIST_DIR/initrd-ubuntu-fugu.cpio.gz" ] && BASE_INITRD="$DIST_DIR/initrd-ubuntu-fugu.cpio.gz"
+
+VMLINUZ="$DIST_DIR/vmlinuz-6.18.67-fugu"
+KERNEL_DEB="$DIST_DIR/linux-image-6.18.67-fugu_6.18.67-1_amd64.deb"
+
+for req in "$STANDALONE_IMG" "$BASE_INITRD" "$VMLINUZ" "$KERNEL_DEB" "$UBUNTU_TARBALL"; do
+  if [ ! -f "$req" ]; then
+    echo "ERROR: Missing required file: $req" >&2
+    exit 1
+  fi
+done
+
+echo "=== [1/5] Checking ADB connection to TWRP ==="
+adb get-state >/dev/null
+
+TMPDIR="$(mktemp -d)"
+trap 'rm -rf "$TMPDIR"' EXIT
+
+FINAL_INITRD="$TMPDIR/initrd.img"
+if [ -d "$BRCM_DIR" ] && [ -n "$(ls -A "$BRCM_DIR" 2>/dev/null)" ]; then
+  echo "=== [2/5] Appending your extracted Broadcom Wi-Fi/BT firmware to initrd.img ==="
+  "$ROOT_DIR/scripts/append_brcm_firmware.sh" "$BASE_INITRD" "$BRCM_DIR" "$FINAL_INITRD"
+else
+  echo "=== [2/5] No $BRCM_DIR found; using blob-free initrd (Micro-USB SSH/serial only) ==="
+  cp "$BASE_INITRD" "$FINAL_INITRD"
+fi
+
+echo "=== [3/5] Formatting /dev/block/mmcblk0p11 (5.8 GiB ext4) and extracting Ubuntu 26.04 ==="
+adb push "$UBUNTU_TARBALL" /tmp/ubuntu-base.tar.gz
+adb push "$VMLINUZ" /tmp/vmlinuz
+adb push "$FINAL_INITRD" /tmp/initrd.img
+adb push "$KERNEL_DEB" /tmp/linux-image-6.18.67-fugu_6.18.67-1_amd64.deb
+adb push "$STANDALONE_IMG" /tmp/fugu-uboot-standalone.img
+
+adb shell '
+set -e
+umount /data /mnt/ubuntu 2>/dev/null || true
+mke2fs -F -t ext4 -L ubuntu-fugu -O ^metadata_csum_seed,^orphan_file /dev/block/mmcblk0p11
+mkdir -p /mnt/ubuntu
+mount -t ext4 /dev/block/mmcblk0p11 /mnt/ubuntu
+tar -xzf /tmp/ubuntu-base.tar.gz -C /mnt/ubuntu
+mkdir -p /mnt/ubuntu/boot /mnt/ubuntu/root /mnt/ubuntu/lib/firmware/brcm /mnt/ubuntu/usr/local/sbin
+cp /tmp/vmlinuz /mnt/ubuntu/boot/vmlinuz
+cp /tmp/initrd.img /mnt/ubuntu/boot/initrd.img
+cp /tmp/linux-image-6.18.67-fugu_6.18.67-1_amd64.deb /mnt/ubuntu/root/
+'
+
+if [ -d "$BRCM_DIR" ] && [ -n "$(ls -A "$BRCM_DIR" 2>/dev/null)" ]; then
+  adb push "$BRCM_DIR"/. /mnt/ubuntu/lib/firmware/brcm/
+fi
+
+echo "=== [4/5] Installing first-boot bootstrap (Micro-USB serial + Ethernet + fugu-finish-install) ==="
+cat > "$TMPDIR/firstboot-init" << 'EOF'
+#!/bin/sh
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /dev/shm /run /tmp /sys/kernel/config
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /run
+mount -t tmpfs tmpfs /tmp
+mount -t configfs configfs /sys/kernel/config 2>/dev/null || true
+
+hostname fugu
+ip link set lo up 2>/dev/null || true
+
+# Bring up Micro-USB Composite Gadget (CDC ACM serial ttyGS0 + CDC NCM Ethernet usb0)
+UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+if [ -n "$UDC" ]; then
+  G=/sys/kernel/config/usb_gadget/fugu
+  mkdir -p "$G/strings/0x409" "$G/configs/c.1/strings/0x409" "$G/functions/acm.usb0" "$G/functions/ncm.usb0"
+  echo 0x1d6b > "$G/idVendor"
+  echo 0x0104 > "$G/idProduct"
+  echo 0x0100 > "$G/bcdDevice"
+  echo 0x0200 > "$G/bcdUSB"
+  echo 0xEF   > "$G/bDeviceClass"
+  echo 0x02   > "$G/bDeviceSubClass"
+  echo 0x01   > "$G/bDeviceProtocol"
+  echo "FUGU0001"             > "$G/strings/0x409/serialnumber"
+  echo "ASUS/Google"          > "$G/strings/0x409/manufacturer"
+  echo "Nexus Player Ubuntu"  > "$G/strings/0x409/product"
+  echo "CDC ACM Serial + NCM" > "$G/configs/c.1/strings/0x409/configuration"
+  echo 500                    > "$G/configs/c.1/MaxPower"
+  echo "02:f0:67:00:00:01"    > "$G/functions/ncm.usb0/host_addr"
+  echo "02:f0:67:00:00:02"    > "$G/functions/ncm.usb0/dev_addr"
+  ln -sf "$G/functions/acm.usb0" "$G/configs/c.1/"
+  ln -sf "$G/functions/ncm.usb0" "$G/configs/c.1/"
+  echo "$UDC" > "$G/UDC"
+  sleep 1
+  ip link set usb0 up 2>/dev/null || true
+  ip addr add 169.254.77.2/16 dev usb0 2>/dev/null || true
+  ip addr add 10.77.0.2/24 dev usb0 2>/dev/null || true
+fi
+
+cat > /etc/resolv.conf << 'DNS'
+nameserver 1.1.1.1
+nameserver 8.8.8.8
+DNS
+
+echo "" > /dev/tty0
+echo "========================================================================" > /dev/tty0
+echo " Nexus Player (fugu) Ubuntu 26.04 LTS — First-Boot Setup Shell" > /dev/tty0
+echo " Connect via Micro-USB serial (/dev/cu.usbmodem* or /dev/ttyACM0 115200)" > /dev/tty0
+echo " or USB keyboard, then run:  fugu-finish-install" > /dev/tty0
+echo "========================================================================" > /dev/tty0
+
+# Launch interactive shell on Micro-USB serial (/dev/ttyGS0) and HDMI (/dev/tty0)
+if [ -c /dev/ttyGS0 ]; then
+  (while true; do /bin/bash </dev/ttyGS0 >/dev/ttyGS0 2>&1; sleep 1; done) &
+fi
+exec /bin/bash </dev/tty0 >/dev/tty0 2>&1
+EOF
+
+cat > "$TMPDIR/fugu-finish-install" << 'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "=== [1/4] Checking internet connectivity ==="
+if ! ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1; then
+  echo "No internet yet. Bring up Wi-Fi or USB internet sharing first, then re-run fugu-finish-install."
+  echo "Tip (if you have an open Wi-Fi):  ip link set wlan0 up && iw dev wlan0 connect \"SSID\" && dhclient wlan0"
+  echo "Tip (USB sharing from host):      ip route add default via 10.77.0.1 dev usb0"
+  exit 1
+fi
+
+echo "=== [2/4] Installing Ubuntu 26.04 server packages & kernel .deb ==="
+export DEBIAN_FRONTEND=noninteractive
+dpkg -i /root/linux-image-6.18.67-fugu_6.18.67-1_amd64.deb || true
+apt-get update
+apt-get install -y --no-install-recommends \
+  systemd systemd-sysv dbus udev kmod initramfs-tools \
+  openssh-server sudo locales ca-certificates curl \
+  iproute2 iputils-ping iw wpasupplicant wireless-regdb bluez \
+  bsdextrautils nano vim-tiny htop net-tools
+
+echo "=== [3/4] Configuring user (fugu/fugu), ZRAM, USB gadget, cpufreq, and bootguard ==="
+echo "fugu" > /etc/hostname
+cat > /etc/fstab << 'FSTAB'
+/dev/mmcblk0p11 / ext4 defaults,noatime,errors=remount-ro 0 1
+FSTAB
+
+if ! id -u fugu >/dev/null 2>&1; then
+  useradd -m -s /bin/bash -G sudo,adm,dialout,netdev fugu
+fi
+echo "fugu:fugu" | chpasswd
+echo "root:fugu" | chpasswd
+
+cat > /etc/tmpfiles.d/fugu-reboot.conf << 'CONF'
+w /sys/kernel/reboot/type - - - - pci
+CONF
+
+cat > /etc/tmpfiles.d/fugu-cpufreq.conf << 'CONF'
+w /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor - - - - schedutil
+w /sys/devices/system/cpu/cpu1/cpufreq/scaling_governor - - - - schedutil
+w /sys/devices/system/cpu/cpu2/cpufreq/scaling_governor - - - - schedutil
+w /sys/devices/system/cpu/cpu3/cpufreq/scaling_governor - - - - schedutil
+CONF
+
+cat > /etc/systemd/network/10-usb0.network << 'NET'
+[Match]
+Name=usb0
+[Network]
+Address=169.254.77.2/16
+Address=10.77.0.2/24
+NET
+
+cat > /etc/systemd/network/20-wlan0.network << 'NET'
+[Match]
+Name=wlan0
+[Network]
+DHCP=ipv4
+[DHCPv4]
+RouteMetric=100
+NET
+
+cat > /etc/systemd/system/fugu-bootguard-clear.service << 'UNIT'
+[Unit]
+Description=Clear Nexus Player U-Boot DRAM Watchdog Bootguard Flag
+After=multi-user.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/dd if=/dev/zero of=/dev/mem bs=8 count=1 seek=33554400 conv=notrunc
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+cat > /etc/systemd/system/fugu-zram.service << 'UNIT'
+[Unit]
+Description=Configure 512 MiB ZRAM Swap
+After=local-fs.target
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'echo 536870912 > /sys/block/zram0/disksize && mkswap /dev/zram0 && swapon -p 100 /dev/zram0'
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+echo bnep > /etc/modules-load.d/fugu-bt.conf
+systemctl enable systemd-networkd.service systemd-resolved.service ssh.service \
+  serial-getty@ttyGS0.service fugu-bootguard-clear.service fugu-zram.service
+
+echo "=== [4/4] Restoring systemd as /sbin/init and rebooting into Ubuntu 26.04 LTS ==="
+ln -sf /lib/systemd/systemd /sbin/init
+echo pci > /sys/kernel/reboot/type || true
+sync
+echo "Done! Rebooting in 3 seconds..."
+sleep 3
+reboot -f
+EOF
+
+adb push "$TMPDIR/firstboot-init" /mnt/ubuntu/sbin/init
+adb push "$TMPDIR/fugu-finish-install" /mnt/ubuntu/usr/local/sbin/fugu-finish-install
+adb shell 'chmod 0755 /mnt/ubuntu/sbin/init /mnt/ubuntu/usr/local/sbin/fugu-finish-install'
+
+echo "=== [5/5] Flashing standalone U-Boot boot image to /dev/block/mmcblk0p1 ==="
+adb shell '
+set -e
+dd if=/tmp/fugu-uboot-standalone.img of=/dev/block/mmcblk0p1 bs=4096 conv=fsync
+umount /mnt/ubuntu
+sync
+'
+echo ""
+echo "eMMC preparation complete! Rebooting into first-boot setup shell..."
+adb reboot

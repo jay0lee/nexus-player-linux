@@ -4,6 +4,9 @@ device-dump/
 initramfs-work/
 ubuntu-rootfs/
 tools/
+dist/
+backups/
+brcm-firmware/
 
 # Generated boot images, rootfs images, and packages
 *.sparseimage

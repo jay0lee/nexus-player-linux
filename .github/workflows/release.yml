@@ -25,7 +25,7 @@ jobs:
     name: Build U-Boot (SFI->ACPI 6.6)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install U-Boot build dependencies
         run: |
@@ -48,7 +48,7 @@ jobs:
           cp u-boot.bin "$GITHUB_WORKSPACE/u-boot-fugu.bin"
           ls -lh "$GITHUB_WORKSPACE/u-boot-fugu.bin"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: uboot-bin
           path: u-boot-fugu.bin
@@ -58,7 +58,7 @@ jobs:
     name: Build Blob-Free Ubuntu Initrd
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install initrd dependencies
         run: |
@@ -71,7 +71,7 @@ jobs:
           cp initramfs-work/initrd-ubuntu-fugu.cpio.gz initrd-ubuntu-fugu-oss.cpio.gz
           ls -lh initrd-ubuntu-fugu-oss.cpio.gz
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: initrd-oss
           path: initrd-ubuntu-fugu-oss.cpio.gz
@@ -81,7 +81,7 @@ jobs:
     name: Build open-rogue-fw META2 Firmware
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install metag-elf toolchain dependencies
         run: |
@@ -92,7 +92,7 @@ jobs:
 
       - name: Cache metag-elf cross-toolchain
         id: cache-metag
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/opt/metag-elf
           key: metag-elf-ubuntu24-${{ hashFiles('open-rogue-fw/scripts/build_metag_toolchain.sh') }}
@@ -113,7 +113,7 @@ jobs:
           cp open-rogue-fw/build/1_72_4_12/open_rogue_fw_ldr_blob.h fw-out/open_rogue_fw_ldr_blob.h
           ls -lh fw-out/
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rogue-firmware
           path: fw-out/*
@@ -125,7 +125,7 @@ jobs:
     container:
       image: ubuntu:26.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Ubuntu 26.04 graphics build dependencies
         run: |
@@ -148,7 +148,7 @@ jobs:
              userspace-out/
           ls -lh userspace-out/
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: userspace-ubuntu2604
           path: userspace-out/*
@@ -159,9 +159,9 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [build-firmware]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: rogue-firmware
           path: open-rogue-fw/build/1_72_4_12
@@ -244,7 +244,7 @@ jobs:
           modinfo out/fugu_rgx_drm.ko | grep -E "version|vermagic|depends|license"
           ls -lh out/
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: kernel-and-kmod
           path: out/*
@@ -264,9 +264,9 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: incoming
 
@@ -386,11 +386,11 @@ jobs:
           cat release-dist/SHA256SUMS.txt
 
       - name: Generate GitHub SLSA Build Provenance Attestations
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: 'release-dist/*'
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-dist
           path: release-dist/*

@@ -22,12 +22,8 @@ diff --git a/arch/x86/Makefile b/arch/x86/Makefile
 index c39d0b5..f4c2601 100644
 --- a/arch/x86/Makefile
 +++ b/arch/x86/Makefile
-@@ -191,6 +191,10 @@ endif
+@@ -191,6 +191,7 @@ endif
  
-+ifeq ($(CONFIG_X86_64),y)
-+KBUILD_CFLAGS += -march=x86-64 -mtune=silvermont
-+endif
-+
  ifeq ($(CONFIG_STACKPROTECTOR),y)
      ifeq ($(CONFIG_SMP),y)
 +	KBUILD_CFLAGS += -mstack-protector-guard=tls

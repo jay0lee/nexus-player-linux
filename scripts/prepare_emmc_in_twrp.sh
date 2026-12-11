@@ -63,10 +63,11 @@ adb push "$STANDALONE_IMG" /tmp/fugu-uboot-standalone.img
 adb shell '
 set -e
 umount /data /mnt/ubuntu 2>/dev/null || true
-mke2fs -F -t ext4 -L ubuntu-fugu -O ^metadata_csum_seed,^orphan_file /dev/block/mmcblk0p11
+mke2fs -F -t ext4 -L ubuntu-fugu -O ^metadata_csum_seed,^orphan_file /dev/block/mmcblk0p11 2>/dev/null \
+  || mke2fs -F -t ext4 -L ubuntu-fugu /dev/block/mmcblk0p11
 mkdir -p /mnt/ubuntu
 mount -t ext4 /dev/block/mmcblk0p11 /mnt/ubuntu
-tar -xzf /tmp/ubuntu-base.tar.gz -C /mnt/ubuntu
+tar -xzpf /tmp/ubuntu-base.tar.gz -C /mnt/ubuntu
 mkdir -p /mnt/ubuntu/boot /mnt/ubuntu/root/local-debs /mnt/ubuntu/lib/firmware/brcm \
          /mnt/ubuntu/usr/local/sbin /mnt/ubuntu/usr/share/keyrings /mnt/ubuntu/etc/apt/sources.list.d
 cp /tmp/vmlinuz /mnt/ubuntu/boot/vmlinuz
@@ -100,6 +101,8 @@ mount -t configfs configfs /sys/kernel/config 2>/dev/null || true
 
 hostname fugu
 ip link set lo up 2>/dev/null || true
+# Clear U-Boot DRAM bootguard flag now that first-boot init is up
+dd if=/dev/zero of=/dev/mem bs=8 count=1 seek=33554400 conv=notrunc 2>/dev/null || true
 
 # Bring up Micro-USB Composite Gadget (CDC ACM serial ttyGS0 + CDC NCM Ethernet usb0)
 UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
@@ -341,6 +344,7 @@ systemctl enable systemd-networkd.service systemd-resolved.service ssh.service \
 
 echo "=== [4/4] Restoring systemd as /sbin/init and rebooting into Ubuntu 26.04 LTS ==="
 ln -sf /lib/systemd/systemd /sbin/init
+dd if=/dev/zero of=/dev/mem bs=8 count=1 seek=33554400 conv=notrunc 2>/dev/null || true
 echo pci > /sys/kernel/reboot/type || true
 sync
 echo "Done! Rebooting in 3 seconds..."

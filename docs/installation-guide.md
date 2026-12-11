@@ -50,14 +50,19 @@ adb shell "dd if=/dev/block/mmcblk0boot0 bs=1048576 2>/dev/null" > backups/mmcbl
 adb shell "dd if=/dev/block/mmcblk0boot1 bs=1048576 2>/dev/null" > backups/mmcblk0boot1.img
 adb shell "dd if=/dev/block/mmcblk0 bs=1048576 count=1 2>/dev/null" > backups/mmcblk0_gpt_1m.bin
 
-# 2. Extract your device's Broadcom BCM4354 Wi-Fi & Bluetooth firmware from stock /system
-adb shell "mount -o ro /dev/block/mmcblk0p10 /system 2>/dev/null || true"
-adb pull /system/etc/firmware/brcmfmac4354-sdio.bin brcm-firmware/ 2>/dev/null || true
-adb pull /system/etc/firmware/brcmfmac4354-sdio.txt brcm-firmware/ 2>/dev/null || true
-adb pull /system/etc/firmware/BCM4354A1.hcd brcm-firmware/BCM.hcd 2>/dev/null || true
+# 2. Extract your device's Broadcom Wi-Fi calibration, MAC address & Bluetooth patch,
+#    plus fetch the mainline Linux BCM4354 firmware from kernel.org:
+adb shell "mkdir -p /mnt/sys /mnt/fac && mount -o ro /dev/block/mmcblk0p10 /mnt/sys 2>/dev/null || true; mount -o ro /dev/block/mmcblk0p4 /mnt/fac 2>/dev/null || true"
+adb pull /mnt/sys/etc/wifi/bcmdhd.cal brcm-firmware/bcmdhd.cal
+adb pull /mnt/sys/vendor/firmware/BCM4350C0.hcd brcm-firmware/BCM4350C0.hcd
+adb pull /mnt/fac/wifi/mac.txt brcm-firmware/mac.txt 2>/dev/null || true
+curl -fL "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/cypress/cyfmac4354-sdio.bin" \
+  -o brcm-firmware/brcmfmac4354-sdio.bin
+curl -fL "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/cypress/cyfmac4354-sdio.clm_blob" \
+  -o brcm-firmware/brcmfmac4354-sdio.clm_blob
 ls -lh brcm-firmware/
 ```
-*(Proprietary Broadcom firmware is not redistributed in GitHub Releases, so pulling it from your own device's stock `/system` keeps everything legally clean. If your ROM stores these files under `/system/vendor/firmware/`, pull them from there instead.)*
+*(Proprietary Broadcom firmware is not redistributed in GitHub Releases; `prepare_emmc_in_twrp.sh` automatically normalizes `bcmdhd.cal`, `mac.txt`, and `BCM4350C0.hcd` into the filenames expected by mainline `brcmfmac` and `btbcm`.)*
 
 ---
 
@@ -145,7 +150,7 @@ Still in the **same TWRP session** from Step 2:
 
 ## Step 5: Complete First-Boot Setup Over Micro-USB Serial
 
-After ~15 seconds, the Nexus Player boots into Linux `6.18.67-fugu` and exposes a **Micro-USB serial console** (`/dev/cu.usbmodem*` on macOS, `/dev/ttyACM0` on Linux) and **Micro-USB Ethernet** (`169.254.77.2` / `10.77.0.2`).
+After ~15 seconds, the Nexus Player boots into Linux `7.0` and exposes a **Micro-USB serial console** (`/dev/cu.usbmodem*` on macOS, `/dev/ttyACM0` on Linux) and **Micro-USB Ethernet** (`169.254.77.2` / `10.77.0.2`).
 
 1. **Share internet from your host computer over Micro-USB** *(recommended, since `ubuntu-base` does not have `iw` or `wpasupplicant` installed yet)*:
    - **Linux host:** Replace `<usb-iface>` with the new USB Ethernet interface from `ip -br link` (e.g. `enx02f067000001`):
@@ -209,7 +214,7 @@ Change your default password (`passwd`), and you're done — you now have a stan
 
 ### Optional: Launch a Wayland or X11 Desktop & Test HDMI Audio
 
-If `fugu-graphics-audio` was installed in Step 3A, the PowerVR `G6430` KMS/2D driver (`fugu_rgx_drm`) and HDMI audio (`FuguHDMI`) are already active. Install your preferred desktop packages and launch with `fugu-gui`:
+Since `fugu-support` was installed in Step 5, the PowerVR `G6430` KMS/2D driver (`fugu_rgx_drm`) and HDMI audio (`FuguHDMI`) are already active. Install your preferred desktop packages and launch with `fugu-gui`:
 
 ```bash
 # Test HDMI audio over your TV/monitor speakers

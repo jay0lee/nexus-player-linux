@@ -1,8 +1,8 @@
 # Mainline Linux & Ubuntu 26.04 LTS on the ASUS/Google Nexus Player (`fugu`)
 
-Turn a 2014 **ASUS/Google Nexus Player (`fugu`)** into a quiet, fanless **mainline Linux (`6.18.67` LTS `x86_64`) + Ubuntu 26.04 LTS (`amd64`)** PC or home server — booting standalone from internal storage with **1080p@60Hz HDMI graphics (Wayland & X11)**, **HDMI audio**, Wi-Fi, Bluetooth, and single-cable Micro-USB administration.
+Turn a 2014 **ASUS/Google Nexus Player (`fugu`)** into a quiet, fanless **Ubuntu 26.04 LTS (`amd64`, Linux `7.0`)** PC or home server — booting standalone from internal storage with **1080p@60Hz HDMI graphics (Wayland & X11)**, **HDMI audio**, Wi-Fi, Bluetooth, single-cable Micro-USB administration, and **automatic weekly `apt` kernel updates**.
 
-Instead of being stuck on Android 8.0 and a 2014 Linux 3.10 kernel, this project lets the Nexus Player boot modern mainline `x86_64` Linux kernels and install standard Ubuntu `amd64` packages directly with `apt`.
+Instead of being stuck on Android 8.0 and a 2014 Linux 3.10 kernel, this project runs Ubuntu 26.04's official `linux-source-7.0.0` kernel (with Ubuntu AppArmor 4) and standard `.deb` packages via a GPG-signed APT repository.
 
 ![Nexus Player running Ubuntu 26.04 LTS, native Wayland, and our open-source PowerVR G6430 2D showcase at 1080p 60 FPS](docs/images/fugu-wayland-demo.png)
 
@@ -10,7 +10,7 @@ Instead of being stuck on Android 8.0 and a 2014 Linux 3.10 kernel, this project
 
 ## What Works
 
-- **Modern Ubuntu 26.04 LTS (`amd64`) on Mainline Linux `6.18.67`:** Full 64-bit Ubuntu userspace running natively on the quad-core Intel Atom Z3560, with standard `.deb` kernel packaging.
+- **Ubuntu 26.04 LTS (`amd64`) + Official Ubuntu `7.0` Kernel & APT Repo:** Runs Ubuntu's official `linux-source-7.0.0` kernel (with AppArmor 4) and stays automatically updated via `sudo apt update && sudo apt upgrade` from our GPG-signed APT repository (built & SLSA-attested weekly by GitHub Actions).
 - **1080p@60Hz HDMI Desktop & Audio (Wayland & X11):** Open-source PowerVR `G6430` GPU firmware and Linux display/audio driver providing tear-free `60 Hz` HDMI output, **multi-channel 32–192 kHz ALSA HDMI audio**, a hardware mouse cursor, hardware-accelerated 2D graphics, and your choice of **Wayland** (`labwc` + `foot` + `Xwayland`) or **X11** (`Xorg` + `Openbox`).
 - **Standalone Boot & Hands-Free Reboot:** Boots straight from the internal `8 GiB` eMMC on power-on, supports unattended `sudo reboot`, and automatically falls back to recovery if a bad kernel update fails to boot.
 - **Full CPU Performance & Thermals:** Scales all 4 cores smoothly from `500 MHz` (`~37°C` idle) up to `1.833 GHz` (`~55°C` under full load) with live die temperature monitoring.
@@ -44,7 +44,7 @@ Full step-by-step instructions (including backing up your stock Android partitio
 
 You can install in one of two ways:
 
-1. **Quick Install (Prebuilt, GitHub-Attested Binaries):** Download the open-source boot images, kernel `.deb`, and graphics/audio `.deb` from **[GitHub Releases](https://github.com/jay0lee/nexus-player-linux/releases/latest)** — no cross-compiling required. Every release binary is compiled directly from this repository in [GitHub Actions](.github/workflows/release.yml) and cryptographically signed with **GitHub SLSA Build Provenance Attestations** (verifiable via `gh attestation verify <file> --repo jay0lee/nexus-player-linux`). Everything works out of the box over Micro-USB and HDMI; if you want Wi-Fi and Bluetooth, follow the guide to extract the proprietary Broadcom firmware from your own Nexus Player backup.
+1. **Quick Install (Signed APT Repo + GitHub-Attested Bootstrap):** Download the one-time open-source U-Boot/initrd bootstrap images from **[GitHub Releases](https://github.com/jay0lee/nexus-player-linux/releases/latest)** — every file is built on `ubuntu-26.04` in [GitHub Actions](.github/workflows/release.yml) and signed with **GitHub SLSA Build Provenance Attestations** (`gh attestation verify <file> --repo jay0lee/nexus-player-linux`). Once booted, all Nexus Player kernel, GPU, Xorg, and audio packages (`fugu-support`, `linux-image-fugu`, `xserver-xorg-video-fugu`) install and update automatically via standard `apt`!
 2. **Build from Source:** Use the patches and helper scripts in `u-boot/`, `kernel/`, `open-rogue-fw/`, and `scripts/` to compile everything yourself.
 
 Once installed, you can switch between console, X11, and Wayland anytime with `fugu-gui`:
@@ -69,7 +69,7 @@ If you want to dive into the technical details behind the port:
 - **[Installation Guide](docs/installation-guide.md)** — Unlocking, full eMMC backup, firmware extraction, Ubuntu 26.04 LTS installation, and stock Android recovery.
 - **[Boot Architecture & Recovery](docs/architecture.md)** — Boot flow from `droidboot` through U-Boot to Ubuntu, eMMC partition layout, and automatic boot-failure recovery.
 - **[U-Boot SFI → ACPI Bridge](docs/acpi-shim.md)** — How U-Boot presents standard ACPI 6.6 tables to mainline Linux kernels (`135/135` `fwts` checks passing).
-- **[Linux 6.18.67 Kernel Patches](docs/kernel-patches.md)** — Kernel patches for USB gadget, CPU frequency scaling, watchdog, and module loading.
+- **[Ubuntu `7.0` Moorefield Kernel Patches](docs/kernel-patches.md)** — Kernel patches for USB gadget, CPU frequency scaling, watchdog, and CPA-safe module loading.
 - **[Benchmarks & Validation](docs/benchmarks.md)** — Thermal curves, CPU/crypto/eMMC/USB benchmarks, and Raspberry Pi performance comparison.
 - **[Open-Source PowerVR `G6430` Firmware & Graphics Stack](open-rogue-fw/README.md)** — Open-source GPU firmware, Linux 6.18 Atomic KMS + 2D DRM driver, Xorg driver, Wayland/X11 demos, and graphics benchmarks.
 
@@ -78,15 +78,16 @@ If you want to dive into the technical details behind the port:
 ## Repository Layout
 
 ```text
+├── apt/            # Public OpenPGP keyring for the Nexus Player Ubuntu 26.04 APT repo
 ├── docs/           # Installation guide, architecture, ACPI, kernel & benchmark docs
 ├── u-boot/         # U-Boot board support, ACPI bridge patch, and defconfig
-├── kernel/         # Linux 6.18.67 LTS Moorefield patch and verified .config
+├── kernel/         # Ubuntu 26.04 Linux 7.0 Moorefield patch and verified .config
 ├── open-rogue-fw/  # Open-source PowerVR G6430 firmware, KMS/2D driver, Xorg driver & demos
-└── scripts/        # Build, packaging, backup, and Ubuntu installation helpers
+└── scripts/        # Build, Ubuntu .deb / APT repo packaging, and installation helpers
 ```
 
 ---
 
 ## Credits & AI Collaboration Disclaimer
 
-This project was engineered, debugged, and validated end-to-end on real ASUS/Google Nexus Player (`fugu`) hardware by the repository owner working collaboratively with **Gemini 4 Carbon** and **Gemini 4 Neon** — covering the U-Boot ACPI bridge, mainline Linux `6.18.67` LTS kernel support, Ubuntu 26.04 LTS bring-up, and the open-source PowerVR `G6430` firmware, Atomic KMS display driver, and Wayland/X11 graphics stack. Every patch, driver, boot image, and benchmark in this repository was built and verified live on physical hardware.
+This project was engineered, debugged, and validated end-to-end on real ASUS/Google Nexus Player (`fugu`) hardware by the repository owner working collaboratively with **Gemini 4 Carbon** and **Gemini 4 Neon** — covering the U-Boot ACPI bridge, Ubuntu 26.04 LTS (`linux-source-7.0.0`) kernel support, and the open-source PowerVR `G6430` firmware, Atomic KMS display/HDMI-audio driver, and Wayland/X11 graphics stack. Every patch, driver, boot image, and benchmark in this repository was built and verified live on physical hardware.

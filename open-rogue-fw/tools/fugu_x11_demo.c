@@ -330,7 +330,7 @@ int main(int argc, char **argv)
 	struct sprite sp[NUM_SPRITES];
 	struct star stars[NUM_STARS];
 	static const char marquee_msg[] =
-		"ASUS/GOOGLE NEXUS PLAYER (FUGU)  ***  MAINLINE LINUX 6.18.67 X86_64 + UBUNTU 26.04 LTS  ***  "
+		"ASUS/GOOGLE NEXUS PLAYER (FUGU)  ***  UBUNTU 26.04 LTS (LINUX 7.0 X86_64)  ***  "
 		"100% CLEAN-ROOM OPEN-SOURCE POWERVR G6430 META2 FIRMWARE + ATOMIC KMS + PSB_GTT + 64X64 HW CURSOR + XORG EXA 2D  ***  "
 		"60.0 HZ ZERO-COPY VSYNC PAGE-FLIPPING + 262.5 FPS 1080P TLA BLITS  ***  ";
 	size_t marquee_idx = 0;
@@ -542,7 +542,7 @@ int main(int argc, char **argv)
 				 "2D OPS/SEC: %-7llu  |  Z3560 CPU: %4.1f%%  |  DIE TEMP: %2d C",
 				 (unsigned long long)ops_rate, cpu_pct, temp_c);
 			snprintf(line3, sizeof(line3),
-				 "STACK: LINUX 6.18 KMS + PSB_GTT + 64X64 HW CURSOR + OPEN-ROGUE-FW");
+				 "STACK: ATOMIC KMS + PSB_GTT + 64X64 HW CURSOR + OPEN-ROGUE-FW");
 
 			blit_text(dpy, hud_pm, glyph16, gc, 2, 15, 2, 20, 58, line1);
 			blit_text(dpy, hud_pm, glyph16, gc, 2, 15, 0, 20, 90, line2);

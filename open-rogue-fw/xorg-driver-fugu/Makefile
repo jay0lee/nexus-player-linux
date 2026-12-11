@@ -5,7 +5,9 @@ XORG_CFLAGS := $(shell $(PKG_CONFIG) --cflags xorg-server libdrm)
 DRM_LIBS    := $(shell $(PKG_CONFIG) --libs libdrm)
 MODULEDIR   := $(shell $(PKG_CONFIG) --variable=moduledir xorg-server)/drivers
 
-CFLAGS      ?= -O2 -Wall -Wextra -Wno-unused-parameter
+# Target baseline x86-64 tuned for Intel Atom Z3560 (Silvermont, x86-64-v2; no AVX)
+ISA_CFLAGS  ?= -march=x86-64 -mtune=silvermont
+CFLAGS      ?= -O2 $(ISA_CFLAGS) -Wall -Wextra -Wno-unused-parameter
 ALL_CFLAGS  := -fPIC $(CFLAGS) $(XORG_CFLAGS) -I../include/uapi
 
 all: fugu_drv.so

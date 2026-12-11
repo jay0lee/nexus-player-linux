@@ -1,8 +1,9 @@
-# Mainline Linux `6.18.67` Moorefield Kernel Patches
+# Ubuntu 26.04 (`linux-source-7.0.0`) Moorefield Kernel Patches
 
 All kernel modifications live in a single unified patch:
-- **[kernel/patches/0001-fugu-moorefield-linux-6.18.67.patch](../kernel/patches/0001-fugu-moorefield-linux-6.18.67.patch)** (942 lines against vanilla Linux `6.18.67` LTS)
-- **[kernel/fugu-6.18.67.config](../kernel/fugu-6.18.67.config)** (full verified `.config`)
+- **[kernel/patches/0001-fugu-moorefield-linux-7.0.patch](../kernel/patches/0001-fugu-moorefield-linux-7.0.patch)** (against Ubuntu 26.04's official `linux-source-7.0.0`)
+- **[kernel/fugu-7.0.config](../kernel/fugu-7.0.config)** (full verified `.config` with Ubuntu AppArmor 4 enabled)
+- *(Legacy `6.18.67` LTS reference files remain in `kernel/` as well.)*
 
 Below is why each patch group is required on the Intel Atom Z3560 ("Moorefield" / `CPUID 0x506A0`) Nexus Player.
 

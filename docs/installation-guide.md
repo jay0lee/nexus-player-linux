@@ -61,29 +61,29 @@ ls -lh brcm-firmware/
 
 ---
 
-## Step 3: Get the Bootloader, Kernel & Graphics/Audio Packages (`dist/`)
+## Step 3: Get the One-Time Bootstrap Images (`dist/`)
 
-Pick **Option A** (fastest, no compiler needed) **or** **Option B** (compile everything yourself). Both place the required files into `./dist/`.
+You only need the U-Boot + initrd + initial kernel bootstrap files once during installation — afterward, all kernel, GPU, Xorg, and audio updates (`fugu-support`, `linux-image-fugu`, `xserver-xorg-video-fugu`) arrive automatically via standard `apt update && apt upgrade`!
 
-### Option A: Download Prebuilt Open-Source Binaries *(Recommended — ~1 minute)*
+### Option A: Download GitHub-Attested Bootstrap Images *(Recommended — ~30 seconds)*
 
-Download the verified 100% open-source, GitHub Actions-built release assets from **[GitHub Releases (`v1.1.0`)](https://github.com/jay0lee/nexus-player-linux/releases/tag/v1.1.0)**:
+Download the verified 100% open-source, GitHub Actions-built bootstrap assets from **[GitHub Releases (`latest`)](https://github.com/jay0lee/nexus-player-linux/releases/latest)**:
 ```bash
 mkdir -p dist
-BASE="https://github.com/jay0lee/nexus-player-linux/releases/download/v1.1.0"
-for f in fugu-uboot-standalone-oss.img initrd-ubuntu-fugu-oss.cpio.gz \
-         vmlinuz-6.18.67-fugu linux-image-6.18.67-fugu_6.18.67-2_amd64.deb \
-         fugu-graphics-audio_1.2.0_amd64.deb SHA256SUMS.txt; do
+BASE="https://github.com/jay0lee/nexus-player-linux/releases/latest/download"
+for f in fugu-uboot-standalone-oss.img initrd-ubuntu-fugu-oss.cpio.gz SHA256SUMS.txt; do
   curl -fL "$BASE/$f" -o "dist/$f"
 done
-(cd dist && grep -E "standalone-oss|initrd-ubuntu|vmlinuz|linux-image|fugu-graphics-audio" SHA256SUMS.txt | sha256sum -c -)
+VMLINUZ_NAME="$(awk '/vmlinuz-.*-fugu$/ {print $2}' dist/SHA256SUMS.txt | head -n 1)"
+curl -fL "$BASE/$VMLINUZ_NAME" -o "dist/$VMLINUZ_NAME"
+(cd dist && grep -E "standalone-oss|initrd-ubuntu|vmlinuz-" SHA256SUMS.txt | sha256sum -c -)
 ```
-*(Optional — verify cryptographic SLSA build provenance directly with GitHub CLI: `gh attestation verify dist/fugu-graphics-audio_1.2.0_amd64.deb --repo jay0lee/nexus-player-linux`, or any other downloaded file in `dist/`.)*
+*(Optional — verify cryptographic SLSA build provenance directly with GitHub CLI: `gh attestation verify dist/fugu-uboot-standalone-oss.img --repo jay0lee/nexus-player-linux`.)*
 
 Proceed straight to **Step 4**.
 
 <details>
-<summary><strong>Option B: Compile U-Boot & Linux 6.18.67-fugu from Source (~10 minutes)</strong></summary>
+<summary><strong>Option B: Compile U-Boot & Ubuntu Linux 7.0-fugu from Source (~10 minutes)</strong></summary>
 
 1. **Build U-Boot (`v2027.01-rc4` + SFI→ACPI 6.6 patch):**
    ```bash
@@ -95,34 +95,33 @@ Proceed straight to **Step 4**.
    cp ../../u-boot/arch/x86/dts/fugu.dts arch/x86/dts/
    cp ../../u-boot/configs/fugu_defconfig configs/
    make fugu_defconfig
-   make -j$(nproc) NO_PYTHON=1 NO_SDL=1 u-boot.bin   # add CROSS_COMPILE=x86_64-elf- on Apple Silicon macOS
+   make -j$(nproc) NO_PYTHON=1 NO_SDL=1 u-boot.bin
    cd ../..
    ```
-2. **Build Linux `6.18.67-fugu` + `.ko` modules:**
+2. **Build Ubuntu 26.04 `linux-source-7.0.0` + `.ko` modules (on Ubuntu 26.04):**
    ```bash
-   cd build
-   curl -LO https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.67.tar.xz
-   tar -xf linux-6.18.67.tar.xz && cd linux-6.18.67
-   patch -p1 < ../../kernel/patches/0001-fugu-moorefield-linux-6.18.67.patch
-   cp ../../kernel/fugu-6.18.67.config .config
-   make ARCH=x86_64 olddefconfig
-   make -j$(nproc) ARCH=x86_64 KAFLAGS="-Wa,--divide" KCFLAGS="-Wa,--divide" bzImage modules
+   sudo apt-get update && sudo apt-get install -y linux-source-7.0.0
+   mkdir -p build && tar -xjf /usr/src/linux-source-7.0.0/linux-source-7.0.0.tar.bz2 -C build
+   cd build/linux-source-7.0.0
+   patch -p1 < ../../kernel/patches/0001-fugu-moorefield-linux-7.0.patch
+   cp ../../kernel/fugu-7.0.config .config
+   make ARCH=x86_64 LOCALVERSION=-fugu olddefconfig
+   make -j$(nproc) ARCH=x86_64 LOCALVERSION=-fugu KAFLAGS="-Wa,--divide" KCFLAGS="-Wa,--divide" bzImage modules
    cd ../..
    ```
 3. **Assemble `./dist/`:**
    ```bash
    ./scripts/build_ubuntu_initrd.sh
-   ./scripts/package_kernel_deb.sh
-   cp build/linux-6.18.67/arch/x86/boot/bzImage dist/vmlinuz-6.18.67-fugu
+   cp build/linux-source-7.0.0/arch/x86/boot/bzImage dist/vmlinuz-fugu
    cp initramfs-work/initrd-ubuntu-fugu.cpio.gz dist/initrd-ubuntu-fugu.cpio.gz
    python3 scripts/mkbootimg_fugu.py \
-     --kernel dist/vmlinuz-6.18.67-fugu \
+     --kernel dist/vmlinuz-fugu \
      --ramdisk dist/initrd-ubuntu-fugu.cpio.gz \
      --second build/u-boot/u-boot.bin \
      --cmdline "fugu_bootmode=emmc" \
      -o dist/fugu-uboot-standalone.img
    ```
-   *(Build the `.deb` from `build/deb-stage/` with `dpkg-deb -Zgzip --build --root-owner-group` and copy it into `dist/linux-image-6.18.67-fugu_6.18.67-2_amd64.deb`. See [open-rogue-fw/README.md](../open-rogue-fw/README.md) to build the graphics/audio stack from source, or grab the prebuilt `fugu-graphics-audio_1.2.0_amd64.deb` / `open_rogue_fw_ldr_blob.h` from `v1.1.0`.)*
+   *(See [scripts/package_fugu_debs.sh](../scripts/package_fugu_debs.sh) and [open-rogue-fw/README.md](../open-rogue-fw/README.md) if you also want to build the `.deb` packages offline rather than pulling them from the APT repo.)*
 </details>
 
 ---
@@ -166,7 +165,7 @@ After ~15 seconds, the Nexus Player boots into Linux `6.18.67-fugu` and exposes 
    ip route replace default via 10.77.0.1 dev usb0   # or 192.168.2.1 if using macOS Internet Sharing
    fugu-finish-install
    ```
-   This installs `systemd`, `openssh-server`, `wpasupplicant`, `bluez`, `alsa-utils`, `linux-image-6.18.67-fugu_6.18.67-2_amd64.deb`, and `fugu-graphics-audio_1.2.0_amd64.deb`, configures the default user (`fugu` / `fugu`), Micro-USB gadget (`fugu-usb-gadget.service`), `512 MiB` ZRAM swap, `schedutil` (`500 MHz – 1.833 GHz`), Wi-Fi tuning, the 1080p HDMI login banner, and the `FUGUTRY1` watchdog clear service, then **reboots hands-free into full Ubuntu 26.04 LTS** with 1080p@60Hz Atomic KMS + HDMI audio active.
+   This installs `systemd`, `openssh-server`, `wpasupplicant`, `bluez`, `alsa-utils`, and **`fugu-support`** (which pulls `linux-image-fugu` and `xserver-xorg-video-fugu` directly from our GPG-signed APT repository), configures the default user (`fugu` / `fugu`), Micro-USB gadget (`fugu-usb-gadget.service`), `512 MiB` ZRAM swap, `schedutil` (`500 MHz – 1.833 GHz`), Wi-Fi tuning, the 1080p HDMI login banner, and the `FUGUTRY1` watchdog clear service, then **reboots hands-free into full Ubuntu 26.04 LTS** with 1080p@60Hz Atomic KMS + HDMI audio active.
 
 ---
 
@@ -225,17 +224,19 @@ sudo apt install -y --no-install-recommends xserver-xorg-core xinit openbox xter
 sudo fugu-gui start         # or: sudo fugu-gui demo
 ```
 
-### Upgrading an Existing `v1.0.0` Installation
+### Upgrading an Existing `v1.x` Installation to the APT Repository
 
-If you already installed `v1.0.0`, upgrade in place directly on the Nexus Player with zero reflashing:
+If you installed `v1.0.0` or `v1.1.0` earlier, add the GPG-signed APT repository once to switch onto the Ubuntu `7.0` kernel track and receive automatic weekly `apt` updates:
 ```bash
-BASE="https://github.com/jay0lee/nexus-player-linux/releases/download/v1.1.0"
-curl -fLO "$BASE/linux-image-6.18.67-fugu_6.18.67-2_amd64.deb"
-curl -fLO "$BASE/fugu-graphics-audio_1.2.0_amd64.deb"
-sudo dpkg -i linux-image-6.18.67-fugu_6.18.67-2_amd64.deb fugu-graphics-audio_1.2.0_amd64.deb
+curl -fsSL https://jay0lee.github.io/nexus-player-linux/apt/fugu-archive-keyring.gpg \
+  | sudo tee /usr/share/keyrings/fugu-archive-keyring.gpg >/dev/null
+echo "deb [arch=amd64 signed-by=/usr/share/keyrings/fugu-archive-keyring.gpg] https://jay0lee.github.io/nexus-player-linux/apt resolute main" \
+  | sudo tee /etc/apt/sources.list.d/nexus-player-linux.list
+sudo apt update && sudo apt install -y fugu-support
 sudo usermod -aG audio,video,render "$USER"
 sudo reboot
 ```
+From then on, standard `sudo apt update && sudo apt upgrade` keeps your kernel and drivers up to date automatically.
 
 ---
 

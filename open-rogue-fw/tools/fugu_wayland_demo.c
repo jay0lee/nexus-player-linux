@@ -617,7 +617,7 @@ int main(int argc, char **argv)
 	static const char marquee_msg[] =
 		"NATIVE WAYLAND (XDG-SHELL + WL_SURFACE_FRAME)  ***  ZERO-COPY PRIME GEM -> WL_SHM_POOL  ***  "
 		"100% OPEN-SOURCE POWERVR G6430 META2 FIRMWARE + ATOMIC KMS + PSB_GTT + 64X64 HW CURSOR  ***  "
-		"MAINLINE LINUX 6.18.67 X86_64 + UBUNTU 26.04 LTS ON NEXUS PLAYER  ***  ";
+		"UBUNTU 26.04 LTS (LINUX 7.0 X86_64) + HDMI AUDIO ON NEXUS PLAYER  ***  ";
 	size_t marquee_idx = 0;
 	int marquee_px_rem = 0;
 	int m_idx = 0;

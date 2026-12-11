@@ -100,12 +100,12 @@ open-rogue-fw/
 
 ---
 
-## Prebuilt Open-Source Binaries (No Compiler Required)
+## Prebuilt Open-Source Packages (APT Repository & GitHub Releases)
 
-Every binary in this stack is 100% open-source (Dual MIT/GPLv2) and available precompiled in **[GitHub Releases (`v1.1.0`)](https://github.com/jay0lee/nexus-player-linux/releases/tag/v1.1.0)**:
+Every binary in this stack is 100% open-source (Dual MIT/GPLv2), built on `ubuntu-26.04` in GitHub Actions with SLSA Build Provenance Attestations, and published to both our **GPG-signed Ubuntu 26.04 APT repository** and **[GitHub Releases (`latest`)](https://github.com/jay0lee/nexus-player-linux/releases/latest)**:
 
-- **`fugu-graphics-audio_1.2.0_amd64.deb`** — One-command install of `fugu_rgx_drm.ko` (with the compiled `4.3 KiB` META2 firmware embedded), `fugu_drv.so`, `/etc/asound.conf`, `fugu-gui`, and all demo/benchmark tools (install alongside `linux-image-6.18.67-fugu_6.18.67-2_amd64.deb`).
-- **`open-rogue-fw-1.72.4.12.ldr` / `rogue_1.72.4.12_v1.fw` / `open_rogue_fw_ldr_blob.h`** — Standalone compiled META2 firmware artifacts. If you want to compile `host-kmod` against a custom kernel **without** building the `metag-elf` cross-toolchain, drop `open_rogue_fw_ldr_blob.h` into `open-rogue-fw/build/1_72_4_12/` and skip straight to Step 2 below.
+- **`fugu-support` / `linux-image-fugu` / `xserver-xorg-video-fugu`** — Install directly via `apt` (`sudo apt install fugu-support`) and stay updated automatically on weekly Ubuntu `7.0` kernel releases via `sudo apt update && sudo apt upgrade`.
+- **`open-rogue-fw-1.72.4.12.ldr` / `rogue_1.72.4.12_v1.fw` / `open_rogue_fw_ldr_blob.h`** — Standalone compiled META2 firmware artifacts in GitHub Releases. If you want to compile `host-kmod` against a custom kernel **without** building the `metag-elf` cross-toolchain, drop `open_rogue_fw_ldr_blob.h` into `open-rogue-fw/build/1_72_4_12/` and skip straight to Step 2 below.
 
 ---
 

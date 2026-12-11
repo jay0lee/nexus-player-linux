@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-only OR MIT
 CC              ?= gcc
-CFLAGS          ?= -O2 -Wall -Wextra -Werror
+# Target baseline x86-64 tuned for Intel Atom Z3560 (Silvermont, x86-64-v2; no AVX)
+ISA_CFLAGS      ?= -march=x86-64 -mtune=silvermont
+CFLAGS          ?= -O2 $(ISA_CFLAGS) -Wall -Wextra -Werror
 CPPFLAGS        += -I../include/uapi -I/usr/include/libdrm -I.
 WAYLAND_SCANNER ?= wayland-scanner
 WL_PROTOS       ?= /usr/share/wayland-protocols

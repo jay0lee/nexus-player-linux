@@ -6,11 +6,11 @@
 # Expected files in ./dist/ (override with DIST_DIR=...):
 #   - fugu-uboot-standalone-oss.img  (or fugu-uboot-standalone.img)
 #   - initrd-ubuntu-fugu-oss.cpio.gz (or initrd-ubuntu-fugu.cpio.gz)
-#   - vmlinuz-6.18.67-fugu
-#   - linux-image-6.18.67-fugu_6.18.67-2_amd64.deb (or linux-image-6.18.67-fugu_*.deb)
+#   - vmlinuz-7.0*-fugu              (or vmlinuz-fugu)
 #
-# Optional:
-#   - fugu-graphics-audio_1.2.0_amd64.deb (or fugu-graphics-audio_*.deb)
+# Optional (installed via signed APT repository automatically during fugu-finish-install,
+# or from ./dist/*.deb if building offline from source):
+#   - *.deb
 #   - BRCM_DIR=./brcm-firmware  (user-extracted Broadcom BCM4354 Wi-Fi/BT firmware)
 #   - UBUNTU_TARBALL=./ubuntu-base-26.04-base-amd64.tar.gz
 set -euo pipefail
@@ -26,14 +26,12 @@ STANDALONE_IMG="$DIST_DIR/fugu-uboot-standalone-oss.img"
 BASE_INITRD="$DIST_DIR/initrd-ubuntu-fugu-oss.cpio.gz"
 [ -f "$DIST_DIR/initrd-ubuntu-fugu.cpio.gz" ] && BASE_INITRD="$DIST_DIR/initrd-ubuntu-fugu.cpio.gz"
 
-VMLINUZ="$DIST_DIR/vmlinuz-6.18.67-fugu"
-KERNEL_DEB="$DIST_DIR/linux-image-6.18.67-fugu_6.18.67-2_amd64.deb"
-if [ ! -f "$KERNEL_DEB" ]; then
-  KERNEL_DEB="$(ls -1 "$DIST_DIR"/linux-image-6.18.67-fugu_*_amd64.deb 2>/dev/null | sort -V | tail -n 1 || true)"
+VMLINUZ="$DIST_DIR/vmlinuz-fugu"
+if [ ! -f "$VMLINUZ" ]; then
+  VMLINUZ="$(ls -1 "$DIST_DIR"/vmlinuz-*-fugu 2>/dev/null | sort -V | tail -n 1 || true)"
 fi
-GFX_DEB="$(ls -1 "$DIST_DIR"/fugu-graphics-audio_*_amd64.deb 2>/dev/null | sort -V | tail -n 1 || true)"
 
-for req in "$STANDALONE_IMG" "$BASE_INITRD" "$VMLINUZ" "${KERNEL_DEB:-$DIST_DIR/linux-image-6.18.67-fugu_6.18.67-2_amd64.deb}" "$UBUNTU_TARBALL"; do
+for req in "$STANDALONE_IMG" "$BASE_INITRD" "${VMLINUZ:-$DIST_DIR/vmlinuz-fugu}" "$UBUNTU_TARBALL"; do
   if [ ! -f "$req" ]; then
     echo "ERROR: Missing required file: $req" >&2
     exit 1
@@ -59,10 +57,7 @@ echo "=== [3/5] Formatting /dev/block/mmcblk0p11 (5.8 GiB ext4) and extracting U
 adb push "$UBUNTU_TARBALL" /tmp/ubuntu-base.tar.gz
 adb push "$VMLINUZ" /tmp/vmlinuz
 adb push "$FINAL_INITRD" /tmp/initrd.img
-adb push "$KERNEL_DEB" /tmp/linux-image-6.18.67-fugu.deb
-if [ -n "$GFX_DEB" ] && [ -f "$GFX_DEB" ]; then
-  adb push "$GFX_DEB" /tmp/fugu-graphics-audio.deb
-fi
+adb push "$ROOT_DIR/apt/fugu-archive-keyring.gpg" /tmp/fugu-archive-keyring.gpg
 adb push "$STANDALONE_IMG" /tmp/fugu-uboot-standalone.img
 
 adb shell '
@@ -72,12 +67,19 @@ mke2fs -F -t ext4 -L ubuntu-fugu -O ^metadata_csum_seed,^orphan_file /dev/block/
 mkdir -p /mnt/ubuntu
 mount -t ext4 /dev/block/mmcblk0p11 /mnt/ubuntu
 tar -xzf /tmp/ubuntu-base.tar.gz -C /mnt/ubuntu
-mkdir -p /mnt/ubuntu/boot /mnt/ubuntu/root /mnt/ubuntu/lib/firmware/brcm /mnt/ubuntu/usr/local/sbin
+mkdir -p /mnt/ubuntu/boot /mnt/ubuntu/root/local-debs /mnt/ubuntu/lib/firmware/brcm \
+         /mnt/ubuntu/usr/local/sbin /mnt/ubuntu/usr/share/keyrings /mnt/ubuntu/etc/apt/sources.list.d
 cp /tmp/vmlinuz /mnt/ubuntu/boot/vmlinuz
 cp /tmp/initrd.img /mnt/ubuntu/boot/initrd.img
-cp /tmp/linux-image-6.18.67-fugu.deb /mnt/ubuntu/root/
-[ -f /tmp/fugu-graphics-audio.deb ] && cp /tmp/fugu-graphics-audio.deb /mnt/ubuntu/root/ || true
+cp /tmp/fugu-archive-keyring.gpg /mnt/ubuntu/usr/share/keyrings/fugu-archive-keyring.gpg
+chmod 0644 /mnt/ubuntu/usr/share/keyrings/fugu-archive-keyring.gpg
+echo "deb [arch=amd64 signed-by=/usr/share/keyrings/fugu-archive-keyring.gpg] https://jay0lee.github.io/nexus-player-linux/apt resolute main" \
+  > /mnt/ubuntu/etc/apt/sources.list.d/nexus-player-linux.list
 '
+
+for deb in "$DIST_DIR"/*.deb; do
+  [ -f "$deb" ] && adb push "$deb" /mnt/ubuntu/root/local-debs/ || true
+done
 
 if [ -d "$BRCM_DIR" ] && [ -n "$(ls -A "$BRCM_DIR" 2>/dev/null)" ]; then
   adb push "$BRCM_DIR"/. /mnt/ubuntu/lib/firmware/brcm/
@@ -158,18 +160,21 @@ if ! ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "=== [2/4] Installing Ubuntu 26.04 packages, kernel & graphics/audio .debs ==="
+echo "=== [2/4] Installing Ubuntu 26.04 packages & Nexus Player fugu-support via APT ==="
 export DEBIAN_FRONTEND=noninteractive
-dpkg -i /root/linux-image-6.18.67-fugu*.deb || true
-if [ -f /root/fugu-graphics-audio.deb ]; then
-  dpkg -i /root/fugu-graphics-audio.deb || true
-fi
+apt-get install -y --no-install-recommends ca-certificates 2>/dev/null || true
 apt-get update
 apt-get install -y --no-install-recommends \
   systemd systemd-sysv dbus udev kmod initramfs-tools \
-  openssh-server sudo locales ca-certificates curl \
+  openssh-server sudo locales ca-certificates curl gpg \
   iproute2 iputils-ping iw wpasupplicant wireless-regdb bluez \
   alsa-utils bsdextrautils nano vim-tiny htop net-tools
+
+if ls /root/local-debs/*.deb >/dev/null 2>&1; then
+  apt-get install -y --no-install-recommends /root/local-debs/*.deb
+else
+  apt-get install -y --no-install-recommends fugu-support
+fi
 
 echo "=== [3/4] Configuring user (fugu/fugu), ZRAM, USB gadget, cpufreq, and bootguard ==="
 echo "fugu" > /etc/hostname

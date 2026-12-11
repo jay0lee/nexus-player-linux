@@ -1,0 +1,463 @@
+name: Build, Attest & Release Open-Source Binaries
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Attach binaries to an existing/new release tag (leave empty for CI dry-run)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  UBOOT_TAG: v2027.01-rc4
+  KERNEL_VER: 6.18.67
+  KERNEL_PKG_VER: 6.18.67-2
+  GFX_PKG_VER: 1.2.0
+
+jobs:
+  build-uboot:
+    name: Build U-Boot (SFI->ACPI 6.6)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install U-Boot build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libssl-dev acpica-tools \
+            gcc-multilib libc6-dev-i386 libgnutls28-dev uuid-dev
+
+      - name: Build U-Boot u-boot.bin
+        run: |
+          mkdir -p build
+          git clone --depth 1 --branch "${UBOOT_TAG}" https://source.denx.de/u-boot/u-boot.git build/u-boot
+          cd build/u-boot
+          git apply "$GITHUB_WORKSPACE/u-boot/patches/0001-fugu-sfi-acpi-bridge.patch"
+          cp -r "$GITHUB_WORKSPACE/u-boot/board/intel/fugu" board/intel/
+          cp "$GITHUB_WORKSPACE/u-boot/arch/x86/dts/fugu.dts" arch/x86/dts/
+          cp "$GITHUB_WORKSPACE/u-boot/configs/fugu_defconfig" configs/
+          make fugu_defconfig
+          make -j"$(nproc)" NO_PYTHON=1 NO_SDL=1 u-boot.bin
+          cp u-boot.bin "$GITHUB_WORKSPACE/u-boot-fugu.bin"
+          ls -lh "$GITHUB_WORKSPACE/u-boot-fugu.bin"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uboot-bin
+          path: u-boot-fugu.bin
+          if-no-files-found: error
+
+  build-initrd:
+    name: Build Blob-Free Ubuntu Initrd
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install initrd dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cpio gzip curl gawk
+
+      - name: Build initrd-ubuntu-fugu-oss.cpio.gz
+        run: |
+          ./scripts/build_ubuntu_initrd.sh
+          cp initramfs-work/initrd-ubuntu-fugu.cpio.gz initrd-ubuntu-fugu-oss.cpio.gz
+          ls -lh initrd-ubuntu-fugu-oss.cpio.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: initrd-oss
+          path: initrd-ubuntu-fugu-oss.cpio.gz
+          if-no-files-found: error
+
+  build-firmware:
+    name: Build open-rogue-fw META2 Firmware
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install metag-elf toolchain dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bison flex patch curl git texinfo \
+            libgmp-dev libmpfr-dev libmpc-dev python3
+
+      - name: Cache metag-elf cross-toolchain
+        id: cache-metag
+        uses: actions/cache@v4
+        with:
+          path: ~/opt/metag-elf
+          key: metag-elf-ubuntu24-${{ hashFiles('open-rogue-fw/scripts/build_metag_toolchain.sh') }}
+
+      - name: Build metag-elf cross-toolchain (Binutils 2.42 + GCC 4.2.4)
+        if: steps.cache-metag.outputs.cache-hit != 'true'
+        run: |
+          PREFIX="$HOME/opt/metag-elf" WORK="$RUNNER_TEMP/metag-build" \
+            ./open-rogue-fw/scripts/build_metag_toolchain.sh
+
+      - name: Compile PowerVR G6430 (BVNC 1.72.4.12) META2 firmware
+        run: |
+          export PATH="$HOME/opt/metag-elf/bin:$PATH"
+          make -C open-rogue-fw PROFILE=1_72_4_12
+          mkdir -p fw-out
+          cp open-rogue-fw/build/1_72_4_12/open-rogue-fw.ldr fw-out/open-rogue-fw-1.72.4.12.ldr
+          cp open-rogue-fw/build/1_72_4_12/rogue_1.72.4.12_v1.fw fw-out/rogue_1.72.4.12_v1.fw
+          cp open-rogue-fw/build/1_72_4_12/open_rogue_fw_ldr_blob.h fw-out/open_rogue_fw_ldr_blob.h
+          ls -lh fw-out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rogue-firmware
+          path: fw-out/*
+          if-no-files-found: error
+
+  build-userspace:
+    name: Build Ubuntu 26.04 Xorg Driver & Demos
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:26.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ubuntu 26.04 graphics build dependencies
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential pkg-config xserver-xorg-dev libdrm-dev \
+            libx11-dev libwayland-dev wayland-protocols
+
+      - name: Build fugu_drv.so and verification/demo suite
+        run: |
+          make -C open-rogue-fw/xorg-driver-fugu
+          make -C open-rogue-fw/tools
+          mkdir -p userspace-out
+          cp open-rogue-fw/xorg-driver-fugu/fugu_drv.so userspace-out/
+          cp open-rogue-fw/tools/fugu_2d_bench \
+             open-rogue-fw/tools/fugu_kms_test \
+             open-rogue-fw/tools/fugu_wayland_demo \
+             open-rogue-fw/tools/fugu_x11_demo \
+             userspace-out/
+          ls -lh userspace-out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: userspace-ubuntu2604
+          path: userspace-out/*
+          if-no-files-found: error
+
+  build-kernel-and-kmod:
+    name: Build Linux 6.18.67-fugu & fugu_rgx_drm.ko
+    runs-on: ubuntu-24.04
+    needs: [build-firmware]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: rogue-firmware
+          path: open-rogue-fw/build/1_72_4_12
+
+      - name: Install kernel build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libssl-dev libelf-dev \
+            kmod cpio dwarves xz-utils curl dpkg-dev
+
+      - name: Download, patch, and build Linux 6.18.67-fugu
+        run: |
+          mkdir -p "$RUNNER_TEMP/kbuild"
+          cd "$RUNNER_TEMP/kbuild"
+          curl -fsSL "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${KERNEL_VER}.tar.xz" -o "linux-${KERNEL_VER}.tar.xz"
+          tar -xf "linux-${KERNEL_VER}.tar.xz"
+          cd "linux-${KERNEL_VER}"
+          patch -p1 < "$GITHUB_WORKSPACE/kernel/patches/0001-fugu-moorefield-linux-${KERNEL_VER}.patch"
+          cp "$GITHUB_WORKSPACE/kernel/fugu-${KERNEL_VER}.config" .config
+          make ARCH=x86_64 olddefconfig
+          make -j"$(nproc)" ARCH=x86_64 KAFLAGS="-Wa,--divide" KCFLAGS="-Wa,--divide" bzImage modules
+
+      - name: Package linux-image-6.18.67-fugu .deb
+        run: |
+          KDIR="$RUNNER_TEMP/kbuild/linux-${KERNEL_VER}"
+          KREL="$(cat "$KDIR/include/config/kernel.release")"
+          STAGE="$RUNNER_TEMP/kpkg/linux-image-${KREL}_${KERNEL_PKG_VER}_amd64"
+          mkdir -p "$STAGE/boot" "$STAGE/DEBIAN" out
+
+          make -C "$KDIR" ARCH=x86_64 INSTALL_MOD_PATH="$STAGE" INSTALL_MOD_STRIP=1 modules_install
+          rm -f "$STAGE/lib/modules/${KREL}/build" "$STAGE/lib/modules/${KREL}/source"
+          install -m 0644 "$KDIR/arch/x86/boot/bzImage" "$STAGE/boot/vmlinuz-${KREL}"
+          install -m 0644 "$KDIR/System.map" "$STAGE/boot/System.map-${KREL}"
+          install -m 0644 "$KDIR/.config" "$STAGE/boot/config-${KREL}"
+
+          INSTALLED_KB="$(du -sk "$STAGE" | awk '{print $1}')"
+          cat > "$STAGE/DEBIAN/control" << EOF
+          Package: linux-image-${KREL}
+          Version: ${KERNEL_PKG_VER}
+          Section: kernel
+          Priority: optional
+          Architecture: amd64
+          Installed-Size: ${INSTALLED_KB}
+          Maintainer: Nexus Player Mainline Linux <fugu@localhost>
+          Provides: linux-image, kvm-modules, wireguard-modules, fuse-module
+          Description: Mainline Linux ${KREL} LTS for ASUS/Google Nexus Player (fugu)
+           Custom-configured mainline Linux ${KERNEL_VER} LTS x86_64 kernel and loadable
+           modules for Intel Atom Z3560 (Moorefield) booting via U-Boot SFI -> ACPI.
+           Includes Moorefield 500-1833 MHz intel_pstate scaling, coretemp die thermal
+           monitoring, DWC3 Micro-USB composite gadget, Broadcom BCM4354 Wi-Fi/BT,
+           modular ALSA sound (snd-pcm, snd-usb-audio), KVM-Intel, WireGuard,
+           nftables/iptables, BNEP, FUSE, OverlayFS, and USB OTG.
+          EOF
+
+          cat > "$STAGE/DEBIAN/postinst" << EOF
+          #!/bin/sh
+          set -e
+          if [ "\$1" = "configure" ]; then
+              depmod -a "${KREL}" || true
+              cp -f "/boot/vmlinuz-${KREL}" /boot/vmlinuz.new
+              sync
+              mv -f /boot/vmlinuz.new /boot/vmlinuz
+              sync
+          fi
+          exit 0
+          EOF
+          chmod 0755 "$STAGE/DEBIAN/postinst"
+          find "$STAGE" -type d -exec chmod 0755 {} +
+
+          dpkg-deb -Zgzip --build --root-owner-group "$STAGE" "out/linux-image-${KREL}_${KERNEL_PKG_VER}_amd64.deb"
+          cp "$KDIR/arch/x86/boot/bzImage" "out/vmlinuz-${KREL}"
+
+      - name: Build fugu_rgx_drm.ko against the freshly built kernel
+        run: |
+          KDIR="$RUNNER_TEMP/kbuild/linux-${KERNEL_VER}"
+          make -C open-rogue-fw/host-kmod KDIR="$KDIR"
+          cp open-rogue-fw/host-kmod/fugu_rgx_drm.ko out/fugu_rgx_drm.ko
+          strip --strip-debug out/fugu_rgx_drm.ko
+          modinfo out/fugu_rgx_drm.ko | grep -E "version|vermagic|depends|license"
+          ls -lh out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernel-and-kmod
+          path: out/*
+          if-no-files-found: error
+
+  package-attest-release:
+    name: Assemble, Attest & Publish Release
+    runs-on: ubuntu-24.04
+    needs:
+      - build-uboot
+      - build-initrd
+      - build-firmware
+      - build-userspace
+      - build-kernel-and-kmod
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: incoming
+
+      - name: Assemble boot images, fugu-graphics-audio .deb & SHA256SUMS.txt
+        run: |
+          mkdir -p release-dist
+
+          cp incoming/uboot-bin/u-boot-fugu.bin release-dist/
+          cp incoming/initrd-oss/initrd-ubuntu-fugu-oss.cpio.gz release-dist/
+          cp incoming/kernel-and-kmod/vmlinuz-6.18.67-fugu release-dist/
+          cp "incoming/kernel-and-kmod/linux-image-6.18.67-fugu_${KERNEL_PKG_VER}_amd64.deb" release-dist/
+          cp incoming/rogue-firmware/open-rogue-fw-1.72.4.12.ldr release-dist/
+          cp incoming/rogue-firmware/rogue_1.72.4.12_v1.fw release-dist/
+          cp incoming/rogue-firmware/open_rogue_fw_ldr_blob.h release-dist/
+
+          # Assemble standalone eMMC & RAM rescue Android boot images
+          python3 scripts/mkbootimg_fugu.py \
+            --kernel release-dist/vmlinuz-6.18.67-fugu \
+            --ramdisk release-dist/initrd-ubuntu-fugu-oss.cpio.gz \
+            --second release-dist/u-boot-fugu.bin \
+            --cmdline "fugu_bootmode=emmc" \
+            -o release-dist/fugu-uboot-standalone-oss.img
+
+          python3 scripts/mkbootimg_fugu.py \
+            --kernel release-dist/vmlinuz-6.18.67-fugu \
+            --ramdisk release-dist/initrd-ubuntu-fugu-oss.cpio.gz \
+            --second release-dist/u-boot-fugu.bin \
+            --cmdline "" \
+            -o release-dist/fugu-uboot-ram-rescue-oss.img
+
+          # Build fugu-graphics-audio .deb
+          G="$RUNNER_TEMP/gpkg"
+          rm -rf "$G"
+          mkdir -p \
+            "$G/DEBIAN" \
+            "$G/lib/modules/6.18.67-fugu/extra" \
+            "$G/etc/modules-load.d" \
+            "$G/etc/X11/xorg.conf.d" \
+            "$G/etc" \
+            "$G/usr/lib/xorg/modules/drivers" \
+            "$G/usr/local/bin" \
+            "$G/usr/share/open-rogue-fw"
+
+          install -m 0644 incoming/kernel-and-kmod/fugu_rgx_drm.ko "$G/lib/modules/6.18.67-fugu/extra/fugu_rgx_drm.ko"
+          install -m 0644 incoming/userspace-ubuntu2604/fugu_drv.so "$G/usr/lib/xorg/modules/drivers/fugu_drv.so"
+          install -m 0755 open-rogue-fw/xorg-driver-fugu/fugu-gui "$G/usr/local/bin/fugu-gui"
+          install -m 0755 incoming/userspace-ubuntu2604/fugu_2d_bench "$G/usr/local/bin/fugu_2d_bench"
+          install -m 0755 incoming/userspace-ubuntu2604/fugu_kms_test "$G/usr/local/bin/fugu_kms_test"
+          install -m 0755 incoming/userspace-ubuntu2604/fugu_wayland_demo "$G/usr/local/bin/fugu_wayland_demo"
+          install -m 0755 incoming/userspace-ubuntu2604/fugu_x11_demo "$G/usr/local/bin/fugu_x11_demo"
+          install -m 0644 open-rogue-fw/xorg-driver-fugu/20-fugu-rgx.conf "$G/etc/X11/xorg.conf.d/20-fugu-rgx.conf"
+          install -m 0644 open-rogue-fw/xorg-driver-fugu/asound-fugu.conf "$G/etc/asound.conf"
+          printf "fugu_rgx_drm\n" > "$G/etc/modules-load.d/fugu-rgx.conf"
+          chmod 0644 "$G/etc/modules-load.d/fugu-rgx.conf"
+          install -m 0644 release-dist/open-rogue-fw-1.72.4.12.ldr "$G/usr/share/open-rogue-fw/open-rogue-fw-1.72.4.12.ldr"
+          install -m 0644 release-dist/rogue_1.72.4.12_v1.fw "$G/usr/share/open-rogue-fw/rogue_1.72.4.12_v1.fw"
+
+          cat > "$G/DEBIAN/conffiles" << EOF
+          /etc/X11/xorg.conf.d/20-fugu-rgx.conf
+          /etc/asound.conf
+          /etc/modules-load.d/fugu-rgx.conf
+          EOF
+
+          INSTALLED_KB="$(du -sk "$G" | awk '{print $1}')"
+          cat > "$G/DEBIAN/control" << EOF
+          Package: fugu-graphics-audio
+          Version: ${GFX_PKG_VER}
+          Section: misc
+          Priority: optional
+          Architecture: amd64
+          Installed-Size: ${INSTALLED_KB}
+          Depends: linux-image-6.18.67-fugu (>= ${KERNEL_PKG_VER})
+          Recommends: alsa-utils, libdrm2, libwayland-client0, libx11-6, labwc, foot, xwayland, xserver-xorg-core, openbox, xterm
+          Maintainer: Nexus Player Mainline Linux <fugu@localhost>
+          Description: Open-source PowerVR G6430 KMS/2D graphics & HDMI audio stack for Nexus Player (fugu)
+           Clean-room Dual MIT/GPLv2 open-rogue-fw META2 firmware (BVNC 1.72.4.12),
+           Linux 6.18.67-fugu Atomic KMS + PSB_GTT + 64x64 HW cursor + PowerVR G6430
+           2D TLA + Moorefield HAD v1 ALSA HDMI audio driver (fugu_rgx_drm.ko v1.2.0),
+           Xorg 21.1 EXA/KMS driver (fugu_drv.so v1.1.0), default ALSA config, fugu-gui
+           Wayland/X11 launcher, and 1080p verification & live demo suite.
+          EOF
+
+          cat > "$G/DEBIAN/postinst" << 'EOF'
+          #!/bin/sh
+          set -e
+          if [ "$1" = "configure" ]; then
+              depmod -a "6.18.67-fugu" || true
+          fi
+          exit 0
+          EOF
+          chmod 0755 "$G/DEBIAN/postinst"
+
+          cat > "$G/DEBIAN/postrm" << 'EOF'
+          #!/bin/sh
+          set -e
+          depmod -a "6.18.67-fugu" || true
+          exit 0
+          EOF
+          chmod 0755 "$G/DEBIAN/postrm"
+
+          find "$G" -type d -exec chmod 0755 {} +
+          dpkg-deb -Zgzip --build --root-owner-group "$G" "release-dist/fugu-graphics-audio_${GFX_PKG_VER}_amd64.deb"
+
+          (cd release-dist && sha256sum \
+            fugu-uboot-standalone-oss.img \
+            fugu-uboot-ram-rescue-oss.img \
+            u-boot-fugu.bin \
+            initrd-ubuntu-fugu-oss.cpio.gz \
+            vmlinuz-6.18.67-fugu \
+            "linux-image-6.18.67-fugu_${KERNEL_PKG_VER}_amd64.deb" \
+            "fugu-graphics-audio_${GFX_PKG_VER}_amd64.deb" \
+            open-rogue-fw-1.72.4.12.ldr \
+            rogue_1.72.4.12_v1.fw \
+            open_rogue_fw_ldr_blob.h > SHA256SUMS.txt)
+
+          ls -lh release-dist/
+          cat release-dist/SHA256SUMS.txt
+
+      - name: Generate GitHub SLSA Build Provenance Attestations
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'release-dist/*'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-dist
+          path: release-dist/*
+          if-no-files-found: error
+
+      - name: Determine release tag
+        id: rel
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          elif [[ -n "${{ inputs.publish_release }}" ]]; then
+            echo "tag=${{ inputs.publish_release }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release with attested binaries
+        if: steps.rel.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rel.outputs.tag }}
+        run: |
+          cat > release-notes.md << EOF
+          ## \`${TAG}\` — GitHub Actions Built & Attested Open-Source Binaries
+
+          Every binary in this release was compiled directly from source in GitHub Actions and cryptographically attested with **GitHub Artifact Attestations (SLSA Build Provenance)**.
+
+          ### Verify Build Provenance
+
+          Confirm any downloaded file was built directly from this repository's published source by GitHub Actions:
+
+          \`\`\`bash
+          gh attestation verify <filename> --repo ${{ github.repository }}
+          \`\`\`
+
+          ### Release Assets
+
+          | Asset | Purpose |
+          | :--- | :--- |
+          | \`fugu-graphics-audio_${GFX_PKG_VER}_amd64.deb\` | PowerVR \`G6430\` KMS/2D/HDMI-audio driver (\`fugu_rgx_drm.ko\`, embedding the \`4.3 KiB\` Dual MIT/GPLv2 \`open-rogue-fw\` META2 firmware), Xorg \`21.1\` \`fugu_drv.so\`, \`/etc/asound.conf\`, \`fugu-gui\`, and 60 FPS Wayland/X11 demos |
+          | \`linux-image-6.18.67-fugu_${KERNEL_PKG_VER}_amd64.deb\` | Mainline Linux \`6.18.67-fugu\` LTS kernel + modules (including modular ALSA \`snd-pcm\` / \`snd-usb-audio\`) |
+          | \`open-rogue-fw-1.72.4.12.ldr\`, \`rogue_1.72.4.12_v1.fw\`, \`open_rogue_fw_ldr_blob.h\` | Standalone compiled open-source META2 firmware binaries (no \`metag-elf\` toolchain needed to rebuild \`host-kmod\`) |
+          | \`fugu-uboot-standalone-oss.img\`, \`fugu-uboot-ram-rescue-oss.img\`, \`u-boot-fugu.bin\`, \`initrd-ubuntu-fugu-oss.cpio.gz\`, \`vmlinuz-6.18.67-fugu\` | U-Boot SFI→ACPI 6.6 bootloader, blob-free initrd, and standalone/rescue boot images |
+          | \`SHA256SUMS.txt\` | SHA-256 checksums for every asset |
+
+          ### Quick Upgrade from \`v1.0.0\` (On-Device)
+
+          \`\`\`bash
+          BASE="https://github.com/${{ github.repository }}/releases/download/${TAG}"
+          curl -fLO "\$BASE/linux-image-6.18.67-fugu_${KERNEL_PKG_VER}_amd64.deb"
+          curl -fLO "\$BASE/fugu-graphics-audio_${GFX_PKG_VER}_amd64.deb"
+          sudo dpkg -i linux-image-6.18.67-fugu_${KERNEL_PKG_VER}_amd64.deb fugu-graphics-audio_${GFX_PKG_VER}_amd64.deb
+          sudo usermod -aG audio,video,render "\$USER"
+          sudo reboot
+          \`\`\`
+
+          See **[docs/installation-guide.md](https://github.com/${{ github.repository }}/blob/${TAG}/docs/installation-guide.md)** for full installation instructions.
+          EOF
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" \
+              --title "${TAG} — PowerVR G6430 KMS/2D Graphics, Wayland/X11 & HDMI Audio (GHA-Built & Attested)" \
+              --notes-file release-notes.md
+            gh release upload "${TAG}" release-dist/* --clobber
+          else
+            gh release create "${TAG}" \
+              --title "${TAG} — PowerVR G6430 KMS/2D Graphics, Wayland/X11 & HDMI Audio (GHA-Built & Attested)" \
+              --notes-file release-notes.md \
+              release-dist/*
+          fi

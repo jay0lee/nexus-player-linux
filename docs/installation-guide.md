@@ -7,13 +7,16 @@ Follow these **6 linear steps in order** — there is no jumping around. In **St
 ## Prerequisites
 
 - **Hardware:** ASUS/Google Nexus Player (`fugu`), power adapter, and a Micro-USB data cable plugged into your Mac or Linux computer (an HDMI monitor is optional but helpful).
-- **Host Tools:** `adb`, `fastboot`, `curl`, `cpio`, `gzip` (and `git`, `python3`, `iasl`, `gcc`/`x86_64-elf-gcc` **only** if you choose to compile from source in Step 3B).
-- **TWRP Image:** Download `twrp-3.4.0-0-fugu.img` (used temporarily in RAM for backup and installation — never permanently flashed).
+- **Host Tools:** `adb`, `fastboot`, `curl`, `cpio`, `gzip` (and `git`, `python3`, `iasl`, `gcc` **only** if you choose to compile from source in Step 3B).
 
-Clone this repository first:
+Clone this repository and download the official **[TWRP `3.4.0-0` for Nexus Player (`fugu`)](https://dl.twrp.me/fugu/twrp-3.4.0-0-fugu.img.html)** image (used temporarily in RAM for backup and installation — never permanently flashed):
 ```bash
 git clone https://github.com/jay0lee/nexus-player-linux.git
 cd nexus-player-linux
+
+curl -fL -e "https://dl.twrp.me/fugu/twrp-3.4.0-0-fugu.img.html" \
+  https://dl.twrp.me/fugu/twrp-3.4.0-0-fugu.img -o twrp-3.4.0-0-fugu.img
+echo "260d3074c3e7cafa2f4a55535b4de4712e63f65246e5e2fd89529d5d2363ccff  twrp-3.4.0-0-fugu.img" | shasum -a 256 -c -
 ```
 
 ---
@@ -25,7 +28,7 @@ cd nexus-player-linux
    ```bash
    fastboot devices
    fastboot oem unlock
-   fastboot boot /path/to/twrp-3.4.0-0-fugu.img
+   fastboot boot twrp-3.4.0-0-fugu.img
    ```
    Wait ~15 seconds until `adb devices` shows your Nexus Player in `recovery`.
 
@@ -81,7 +84,7 @@ for f in fugu-uboot-standalone-oss.img initrd-ubuntu-fugu-oss.cpio.gz SHA256SUMS
 done
 VMLINUZ_NAME="$(awk '/vmlinuz-.*-fugu$/ {print $2}' dist/SHA256SUMS.txt | head -n 1)"
 curl -fL "$BASE/$VMLINUZ_NAME" -o "dist/$VMLINUZ_NAME"
-(cd dist && grep -E "standalone-oss|initrd-ubuntu|vmlinuz-" SHA256SUMS.txt | sha256sum -c -)
+(cd dist && grep -E "standalone-oss|initrd-ubuntu|vmlinuz-" SHA256SUMS.txt | shasum -a 256 -c -)
 ```
 *(Optional — verify cryptographic SLSA build provenance directly with GitHub CLI: `gh attestation verify dist/fugu-uboot-standalone-oss.img --repo jay0lee/nexus-player-linux`.)*
 
@@ -249,7 +252,7 @@ From then on, standard `sudo apt update && sudo apt upgrade` keeps your kernel a
 
 Because `boot0`, `boot1`, `fastboot`, `recovery`, and `factory` are never modified, you can revert to stock Android at any time by booting TWRP and restoring your `backups/boot.img`:
 ```bash
-fastboot boot /path/to/twrp-3.4.0-0-fugu.img
+fastboot boot twrp-3.4.0-0-fugu.img
 adb push backups/boot.img /tmp/boot.img
 adb shell "dd if=/tmp/boot.img of=/dev/block/mmcblk0p1 bs=4096 conv=fsync"
 ```

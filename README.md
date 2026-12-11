@@ -4,7 +4,7 @@ Turn a 2014 **ASUS/Google Nexus Player (`fugu`)** into a quiet, fanless **Ubuntu
 
 Instead of being stuck on Android 8.0 and a 2014 Linux 3.10 kernel, this project runs a standard `ubuntu-minimal` Ubuntu 26.04 LTS system on Ubuntu's official `linux-source-7.0.0` kernel (with AppArmor 4, `initramfs-tools`, `netplan`, `systemd-zram-generator`, and `systemd-timesyncd`) updated via standard `.deb` packages from a GPG-signed APT repository.
 
-![Nexus Player running Ubuntu 26.04 LTS, native Wayland, and our open-source PowerVR G6430 2D showcase at 1080p 60 FPS](docs/images/fugu-wayland-demo.png)
+![Nexus Player running Ubuntu 26.04 LTS (GNOME 50 Wayland) at 1080p@60Hz with Google Chrome, fastfetch in Ptyxis, and GNOME System Monitor](docs/images/fugu-ubuntu-desktop.png)
 
 ---
 

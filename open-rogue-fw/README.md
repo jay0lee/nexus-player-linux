@@ -12,6 +12,8 @@
 
 Developed and silicon-verified on a real **ASUS/Google Nexus Player (`fugu`)** running **Ubuntu 26.04 LTS (`linux-source-7.0.0`, `x86_64`)** on the **Intel Atom Z3560 ("Moorefield")** SoC with a 4-cluster **PowerVR G6430 (`BVNC 1.72.4.12`)**.
 
+![Open-source PowerVR G6430 2D Wayland showcase running at 1080p 60 FPS on the Nexus Player](../docs/images/fugu-wayland-demo.png)
+
 ---
 
 ## Why Clean-Room Open-Source META2 Firmware Matters

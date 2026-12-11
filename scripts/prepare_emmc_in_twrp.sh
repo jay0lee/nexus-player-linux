@@ -292,10 +292,12 @@ USB_GW="${USB_GW:-10.77.0.1}"
 
 echo "=== [1/4] Syncing UTC clock ==="
 if [ "$(/bin/date -u +%Y)" -lt 2026 ]; then
-  ntpd -n -q -p 162.159.200.1 -p time.google.com -p pool.ntp.org >/dev/null 2>&1 || {
-    HTTP_DATE="$( (wget -S --spider http://archive.ubuntu.com/ubuntu/ 2>&1 || true) | sed -n 's/^[[:space:]]*Date:[[:space:]]*//p;q' )"
+  if exec 3<>/dev/tcp/archive.ubuntu.com/80 2>/dev/null; then
+    printf "HEAD / HTTP/1.0\r\nHost: archive.ubuntu.com\r\nConnection: close\r\n\r\n" >&3
+    HTTP_DATE="$(tr -d '\r' <&3 | sed -n 's/^[Dd]ate:[[:space:]]*//p;T;q' || true)"
+    exec 3<&- 3>&-
     [ -n "$HTTP_DATE" ] && /bin/date -u -s "$HTTP_DATE" >/dev/null 2>&1 || true
-  }
+  fi
   hwclock -w -u 2>/dev/null || true
 fi
 echo "Current UTC time: $(/bin/date -u)"

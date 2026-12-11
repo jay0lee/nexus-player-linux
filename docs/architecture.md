@@ -14,7 +14,7 @@ flowchart TD
     E -->|"RAM rescue OR FUGUTRY1 fallback"| G["zboot embedded known-good bzImage + initrd from boot.img"]
     F --> H["Linux 7.0-fugu (zboot 64-bit)"]
     G --> H
-    H --> I["initrd: e2fsck -p /dev/mmcblk0p11 + switch_root"]
+    H --> I["Ubuntu initramfs-tools: fsck /dev/mmcblk0p11 + run-init"]
     I --> J["Ubuntu 26.04 LTS (systemd) on /dev/mmcblk0p11"]
     J --> K["fugu-bootguard-clear.service clears 0x0fffff00"]
 ```
@@ -56,7 +56,7 @@ To prevent a bad `/boot/vmlinuz` update from ever stranding the device:
 | `mmcblk0p3` | `fastboot` | 16 MiB | Stock `droidboot` bootloader | **NEVER** |
 | `mmcblk0p4` | `factory` | 6 MiB | Calibration / MAC / Wi-Fi NVRAM | **NEVER** |
 | `mmcblk0p5`..`p8` | `splashscreen`, `panic`, `misc`, `temp` | 1–16 MiB | Bootloader state / splash | Leave untouched |
-| `mmcblk0p9` | `cache` | 256 MiB | Temporary installer staging partition | Yes |
+| `mmcblk0p9` | `cache` | 256 MiB | Unused stock Android `/cache` (optional extra ext4 space) | Optional |
 | `mmcblk0p10` | `system` | 1.0 GiB | Unused stock Android `/system` (optional extra ext4 space) | Optional |
 | `mmcblk0p11` | `userdata` | **5.8 GiB** | **Ubuntu 26.04 LTS ext4 rootfs (`/`)** | Yes |
 

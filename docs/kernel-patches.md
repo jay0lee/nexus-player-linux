@@ -3,7 +3,6 @@
 All kernel modifications live in a single unified patch:
 - **[kernel/patches/0001-fugu-moorefield-linux-7.0.patch](../kernel/patches/0001-fugu-moorefield-linux-7.0.patch)** (against Ubuntu 26.04's official `linux-source-7.0.0`)
 - **[kernel/fugu-7.0.config](../kernel/fugu-7.0.config)** (full verified `.config` with Ubuntu AppArmor 4 enabled)
-- *(Legacy `6.18.67` LTS reference files remain in `kernel/` as well.)*
 
 Below is why each patch group is required on the Intel Atom Z3560 ("Moorefield" / `CPUID 0x506A0`) Nexus Player.
 
@@ -43,6 +42,7 @@ Getting the Nexus Player's Micro-USB port (`00:11.0`, Synopsys DWC3 `8086:119e`)
 On Intel Moorefield (`0x5A`), splitting 2 MiB direct-map pages via x86 CPA (`change_page_attr_set_clr` / `set_memory_*`) triggers a hard CPU freeze:
 - **Boot kernel protection:** Booting with `nopti rodata=off` avoids kernel direct-map CPA during `mark_readonly()` / `free_kernel_image_pages()`.
 - **CPA-safe loadable `.ko` modules (`arch/x86/Kconfig`, `arch/x86/mm/init.c`, `mm/execmem.c`, `kernel/module/strict_rwx.c`):** Linux 6.12+ uses `EXECMEM_ROX` (2 MiB direct-map CPA) and `VM_FLUSH_RESET_PERMS` (direct-map CPA on `MOD_INIT_TEXT` free at the end of every `modprobe`). Exposing `ARCH_OPTIONAL_KERNEL_RWX` on x86, disabling `CONFIG_STRICT_KERNEL_RWX` and `CONFIG_STRICT_MODULE_RWX`, allocating module text with `PAGE_KERNEL_EXEC`, and omitting `VM_FLUSH_RESET_PERMS` allows `modprobe` / `rmmod` (`kvm_intel`, `wireguard`, `nf_tables`, `bnep`, `exfat`, `fuse`, `overlay`, etc.) to run with **zero** CPA calls.
+- **Silvermont `x86-64-v2` ISA Safety Under Ubuntu 26.04 GCC 15 (`arch/x86/Makefile`, `arch/x86/boot/compressed/Makefile`):** Ubuntu 26.04's `gcc 15.2` defaults to `-march=x86-64-v3`, which emits `BMI1`/`BMI2` (`rorx`, `andn`) in `arch/x86/boot/compressed/` where `KBUILD_CFLAGS` is reset — causing an early-boot `#UD` triple-fault on the Silvermont Atom Z3560. Explicitly appending `-march=x86-64 -mtune=silvermont` in both Makefiles keeps the entire kernel and decompressor 100% Silvermont-clean.
 - **Bare-metal `x86_64-elf-gcc` SMP Stack Canary (`arch/x86/Makefile`):** Explicitly passing `-mstack-protector-guard=tls` ensures bare-metal `x86_64-elf-gcc` emits `%gs:__ref_stack_chk_guard(%rip)` matching `EXPORT_SYMBOL(__ref_stack_chk_guard)` instead of defaulting to unexported global `__stack_chk_guard`.
 
 > [!WARNING]

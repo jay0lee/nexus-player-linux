@@ -73,14 +73,12 @@ open-rogue-fw/
 │       ├── main.c                  # Bare-metal META2 firmware init, KCCB dispatcher, trace ring
 │       └── tla_2d.c                # Hardware 2D TLA command-stream submission & fault handling
 ├── host-kmod/
-│   ├── Makefile                    # Out-of-tree Linux 6.18+ kernel module build
+│   ├── Makefile                    # Out-of-tree Linux 7.0 (6.18+) kernel module build
 │   ├── fugu_rgx_drv.h              # Shared driver state & Moorefield VDC / PSB_GTT register defs
-│   ├── fugu_rgx_drm.c              # Persistent Linux 6.18+ DRM/GEM + unified BIF/GTT + 2D TLA driver
+│   ├── fugu_rgx_drm.c              # Persistent Linux 7.0 DRM/GEM + unified BIF/GTT + 2D TLA driver
 │   ├── fugu_rgx_kms.c              # Atomic KMS CRTC, Primary & 64x64 Cursor planes, PCI-MSI VBlank IRQ
 │   ├── fugu_hdmi_audio.c           # Moorefield HAD v1 (0x69000) 4-ring-buffer ALSA PCM HDMI audio driver
-│   ├── moorefield_pwr.c/.h         # Intel Moorefield P-Unit IOSF-MBI & GFX_WRAPPER power driver
-│   ├── fugu_rgx_probe.c            # Read-only hardware & META Slave Port non-destructive probe
-│   └── fugu_rgx_fwtest.c           # Self-contained cold-boot, KCCB & 64x64 2D TLA test harness
+│   └── moorefield_pwr.c/.h         # Intel Moorefield P-Unit IOSF-MBI & GFX_WRAPPER power driver
 ├── tools/
 │   ├── Makefile                    # Build for userspace KMS, 2D validation & live showcase suite
 │   ├── fugu_2d_bench.c             # 1920x1080 pixel-exactness, scroll & HDMI throughput benchmark

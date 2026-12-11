@@ -15,11 +15,11 @@ All 7 tables are generated dynamically by U-Boot (`v2027.01-rc4` + [0001-fugu-sf
 | Table | Revision | Source | Purpose on Nexus Player (`fugu`) |
 | :--- | :---: | :--- | :--- |
 | **`RSDP` / `XSDT`** | `2` / `1` | U-Boot ACPI core | Root pointers at `0x3a548000` (discovered automatically by Linux via `boot_params.acpi_rsdp_addr`) |
-| **`FACP` (FADT)** | **`6.6`** (`276 B`) | [acpi.c](../u-boot/arch/x86/cpu/tangier/acpi.c) | `HW_REDUCED_ACPI`, `ACPI_PM_APPLIANCE_PC`, native `RESET_REG` (`IO 0xCF9 = 0x06`) |
+| **`FACP` (FADT)** | **`6.6`** (`276 B`) | [0001-fugu-sfi-acpi-bridge.patch](../u-boot/patches/0001-fugu-sfi-acpi-bridge.patch) | `HW_REDUCED_ACPI`, `ACPI_PM_APPLIANCE_PC`, native `RESET_REG` (`IO 0xCF9 = 0x06`) |
 | **`FACS`** | `2` | U-Boot ACPI core | Firmware ACPI Control Structure |
-| **`APIC` (MADT)** | **`7`** | [acpi.c](../u-boot/arch/x86/cpu/tangier/acpi.c) | 4 enabled Local APICs (`UID 0..3`, hardware APIC IDs `0, 2, 4, 6`) + IO-APIC @ `0xfec00000` |
-| **`MCFG`** | `1` | [acpi.c](../u-boot/arch/x86/cpu/tangier/acpi.c) | PCIe ECAM MMCONFIG base `0x3f600000`, segment `0`, bus `00-00` |
-| **`CSRT`** | `0` | [acpi.c](../u-boot/arch/x86/cpu/tangier/acpi.c) | DesignWare GDMA (`8086:1497` @ `0xff192000`, GSI `32`, 8 channels) |
+| **`APIC` (MADT)** | **`7`** | [0001-fugu-sfi-acpi-bridge.patch](../u-boot/patches/0001-fugu-sfi-acpi-bridge.patch) | 4 enabled Local APICs (`UID 0..3`, hardware APIC IDs `0, 2, 4, 6`) + IO-APIC @ `0xfec00000` |
+| **`MCFG`** | `1` | [0001-fugu-sfi-acpi-bridge.patch](../u-boot/patches/0001-fugu-sfi-acpi-bridge.patch) | PCIe ECAM MMCONFIG base `0x3f600000`, segment `0`, bus `00-00` |
+| **`CSRT`** | `0` | [0001-fugu-sfi-acpi-bridge.patch](../u-boot/patches/0001-fugu-sfi-acpi-bridge.patch) | DesignWare GDMA (`8086:1497` @ `0xff192000`, GSI `32`, 8 channels) |
 | **`SPCR`** | `2` | U-Boot ACPI core | Serial Port Console Redirection (`mmio 0xff010180`) |
 | **`DSDT`** | `2` (`2,156 B`) | [dsdt.asl](../u-boot/board/intel/fugu/dsdt.asl) | Complete device tree for CPUs, FLIS pinctrl, PCI0, GPIO, Wi-Fi, Bluetooth, USB, I2C, GDMA, button |
 

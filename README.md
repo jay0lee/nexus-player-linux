@@ -2,7 +2,7 @@
 
 Turn a 2014 **ASUS/Google Nexus Player (`fugu`)** into a quiet, fanless **Ubuntu 26.04 LTS (`amd64`, Linux `7.0`)** PC or home server — booting standalone from internal storage with **1080p@60Hz HDMI graphics (Wayland & X11)**, **HDMI audio**, Wi-Fi, Bluetooth, single-cable Micro-USB administration, and **automatic weekly `apt` kernel updates**.
 
-Instead of being stuck on Android 8.0 and a 2014 Linux 3.10 kernel, this project runs Ubuntu 26.04's official `linux-source-7.0.0` kernel (with Ubuntu AppArmor 4) and standard `.deb` packages via a GPG-signed APT repository.
+Instead of being stuck on Android 8.0 and a 2014 Linux 3.10 kernel, this project runs a standard `ubuntu-minimal` Ubuntu 26.04 LTS system on Ubuntu's official `linux-source-7.0.0` kernel (with AppArmor 4, `initramfs-tools`, `netplan`, `systemd-zram-generator`, and `systemd-timesyncd`) updated via standard `.deb` packages from a GPG-signed APT repository.
 
 ![Nexus Player running Ubuntu 26.04 LTS, native Wayland, and our open-source PowerVR G6430 2D showcase at 1080p 60 FPS](docs/images/fugu-wayland-demo.png)
 
@@ -47,9 +47,9 @@ You can install in one of two ways:
 1. **Quick Install (Signed APT Repo + GitHub-Attested Bootstrap):** Download the one-time open-source U-Boot/initrd bootstrap images from **[GitHub Releases](https://github.com/jay0lee/nexus-player-linux/releases/latest)** — every file is built on `ubuntu-26.04` in [GitHub Actions](.github/workflows/release.yml) and signed with **GitHub SLSA Build Provenance Attestations** (`gh attestation verify <file> --repo jay0lee/nexus-player-linux`). Once booted, all Nexus Player kernel, GPU, Xorg, and audio packages (`fugu-support`, `linux-image-fugu`, `xserver-xorg-video-fugu`) install and update automatically via standard `apt`!
 2. **Build from Source:** Use the patches and helper scripts in `u-boot/`, `kernel/`, `open-rogue-fw/`, and `scripts/` to compile everything yourself.
 
-Once the base system is installed, you can keep it as a lean headless server (`~90 MiB` idle RAM) or follow **Step 7** of the [Installation Guide](docs/installation-guide.md#step-7-optional-install-a-lightweight-desktop-environment) to set up a lightweight desktop tailored for `1 GiB` RAM:
+Once the base system is installed, you can keep it as a lean headless server (`~100 MiB` idle RAM) or follow **Step 5** of the [Installation Guide](docs/installation-guide.md#step-5-optional-install-a-lightweight-desktop-environment) to set up a lightweight desktop tailored for `1 GiB` RAM:
 
-- **Labwc (Wayland)** + `waybar` + `fuzzel` + lightweight browser *(recommended — `~175 MiB` idle RAM)*
+- **Labwc (Wayland)** + `waybar` + `fuzzel` + lightweight browser *(recommended — `~165 MiB` idle RAM)*
 - **Minimal Lubuntu / LXQt (X11)** accelerated by `xserver-xorg-video-fugu`
 - **Minimal Xubuntu / XFCE (X11)** accelerated by `xserver-xorg-video-fugu`
 

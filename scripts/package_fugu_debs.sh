@@ -4,38 +4,54 @@
 #   1. linux-image-<krel>      (Ubuntu 7.0 kernel + in-tree modules + extra/fugu_rgx_drm.ko)
 #   2. linux-image-fugu        (Kernel metapackage tracking the latest linux-image-<krel>)
 #   3. xserver-xorg-video-fugu (Clean-room Xorg KMS/EXA 2D driver fugu_drv.so)
-#   4. fugu-support            (Top-level board support: tools, ALSA/modprobe/APT configs)
+#   4. fugu-support            (Board support: initramfs/kernel hooks, systemd/udev/zram units, APT keyring, tools)
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-KDIR="${KDIR:?Must set KDIR to built Linux kernel source directory}"
-KMOD_KO="${KMOD_KO:?Must set KMOD_KO to built fugu_rgx_drm.ko}"
+KDIR="${KDIR:-}"
+PREBUILT_KSTAGE="${PREBUILT_KSTAGE:-}"
+if [ -z "$KDIR" ] && [ -z "$PREBUILT_KSTAGE" ]; then
+  echo "ERROR: Must set KDIR (or PREBUILT_KSTAGE)" >&2
+  exit 1
+fi
+if [ -z "$PREBUILT_KSTAGE" ]; then
+  KMOD_KO="${KMOD_KO:?Must set KMOD_KO to built fugu_rgx_drm.ko}"
+fi
 USERSPACE_DIR="${USERSPACE_DIR:?Must set USERSPACE_DIR containing fugu_drv.so and fugu_* tools}"
 FW_DIR="${FW_DIR:?Must set FW_DIR containing open-rogue-fw-1.72.4.12.ldr and rogue_1.72.4.12_v1.fw}"
 UBUNTU_KVER="${UBUNTU_KVER:?Must set UBUNTU_KVER (e.g. 7.0.0-48.48)}"
 PKG_REV="${PKG_REV:-1}"
-SUPPORT_VER="${SUPPORT_VER:-2.0.0-1}"
+SUPPORT_VER="${SUPPORT_VER:-2.1.0-1}"
 OUT_DIR="${OUT_DIR:-$ROOT_DIR/dist}"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 mkdir -p "$OUT_DIR"
-KREL="$(cat "$KDIR/include/config/kernel.release")"
+if [ -n "$PREBUILT_KSTAGE" ]; then
+  KREL="$(ls -1 "$PREBUILT_KSTAGE/lib/modules" | head -n 1)"
+else
+  KREL="$(cat "$KDIR/include/config/kernel.release")"
+fi
 KPKG_VER="${UBUNTU_KVER}+fugu${PKG_REV}"
 
 echo "=== [1/4] Packaging linux-image-${KREL} (${KPKG_VER}) ==="
 KSTAGE="$WORK_DIR/linux-image-${KREL}"
 mkdir -p "$KSTAGE/boot" "$KSTAGE/DEBIAN" "$KSTAGE/lib/modules/${KREL}/extra"
 
-make -C "$KDIR" ARCH=x86_64 INSTALL_MOD_PATH="$KSTAGE" INSTALL_MOD_STRIP=1 modules_install
-rm -f "$KSTAGE/lib/modules/${KREL}/build" "$KSTAGE/lib/modules/${KREL}/source"
+if [ -n "$PREBUILT_KSTAGE" ]; then
+  cp -a "$PREBUILT_KSTAGE/boot/." "$KSTAGE/boot/"
+  cp -a "$PREBUILT_KSTAGE/lib/." "$KSTAGE/lib/"
+else
+  make -C "$KDIR" ARCH=x86_64 INSTALL_MOD_PATH="$KSTAGE" INSTALL_MOD_STRIP=1 modules_install
+  rm -f "$KSTAGE/lib/modules/${KREL}/build" "$KSTAGE/lib/modules/${KREL}/source"
 
-install -m 0644 "$KDIR/arch/x86/boot/bzImage" "$KSTAGE/boot/vmlinuz-${KREL}"
-install -m 0644 "$KDIR/System.map" "$KSTAGE/boot/System.map-${KREL}"
-install -m 0644 "$KDIR/.config" "$KSTAGE/boot/config-${KREL}"
+  install -m 0644 "$KDIR/arch/x86/boot/bzImage" "$KSTAGE/boot/vmlinuz-${KREL}"
+  install -m 0644 "$KDIR/System.map" "$KSTAGE/boot/System.map-${KREL}"
+  install -m 0644 "$KDIR/.config" "$KSTAGE/boot/config-${KREL}"
 
-install -m 0644 "$KMOD_KO" "$KSTAGE/lib/modules/${KREL}/extra/fugu_rgx_drm.ko"
-strip --strip-debug "$KSTAGE/lib/modules/${KREL}/extra/fugu_rgx_drm.ko"
+  install -m 0644 "$KMOD_KO" "$KSTAGE/lib/modules/${KREL}/extra/fugu_rgx_drm.ko"
+  strip --strip-debug "$KSTAGE/lib/modules/${KREL}/extra/fugu_rgx_drm.ko"
+fi
 
 K_INSTALLED_KB="$(du -sk "$KSTAGE" | awk '{print $1}')"
 cat > "$KSTAGE/DEBIAN/control" << EOF
@@ -62,13 +78,16 @@ cat > "$KSTAGE/DEBIAN/postinst" << EOF
 set -e
 if [ "\$1" = "configure" ]; then
     depmod -a "${KREL}" || true
-    if [ -f /boot/vmlinuz ]; then
-        cp -f /boot/vmlinuz /boot/vmlinuz.old || true
+    if [ -d /etc/kernel/postinst.d ]; then
+        DEB_MAINT_PARAMS="\$*" run-parts --report --exit-on-error \
+            --arg="${KREL}" --arg="/boot/vmlinuz-${KREL}" /etc/kernel/postinst.d
+    else
+        [ -f /boot/vmlinuz ] && cp -f /boot/vmlinuz /boot/vmlinuz.old || true
+        cp -f "/boot/vmlinuz-${KREL}" /boot/vmlinuz.new
+        sync
+        mv -f /boot/vmlinuz.new /boot/vmlinuz
+        sync
     fi
-    cp -f "/boot/vmlinuz-${KREL}" /boot/vmlinuz.new
-    sync
-    mv -f /boot/vmlinuz.new /boot/vmlinuz
-    sync
 fi
 exit 0
 EOF
@@ -76,6 +95,13 @@ EOF
 cat > "$KSTAGE/DEBIAN/postrm" << EOF
 #!/bin/sh
 set -e
+if [ "\$1" = "remove" ] || [ "\$1" = "purge" ]; then
+    rm -f "/boot/initrd.img-${KREL}"
+    if [ -d /etc/kernel/postrm.d ]; then
+        DEB_MAINT_PARAMS="\$*" run-parts --report --exit-on-error \
+            --arg="${KREL}" --arg="/boot/vmlinuz-${KREL}" /etc/kernel/postrm.d || true
+    fi
+fi
 if [ -d "/lib/modules/${KREL}" ]; then
     depmod -a "${KREL}" || true
 fi
@@ -147,16 +173,23 @@ echo "=== [4/4] Packaging fugu-support (${SUPPORT_VER}) ==="
 SSTAGE="$WORK_DIR/fugu-support"
 mkdir -p \
   "$SSTAGE/DEBIAN" \
-  "$SSTAGE/etc/modules-load.d" \
   "$SSTAGE/etc/apt/sources.list.d" \
-  "$SSTAGE/usr/share/keyrings" \
+  "$SSTAGE/etc/initramfs-tools/conf.d" \
+  "$SSTAGE/etc/kernel/postinst.d" \
+  "$SSTAGE/etc/initramfs/post-update.d" \
+  "$SSTAGE/usr/libexec" \
+  "$SSTAGE/usr/lib/modules-load.d" \
+  "$SSTAGE/usr/lib/systemd/system" \
+  "$SSTAGE/usr/lib/systemd/zram-generator.conf.d" \
+  "$SSTAGE/usr/lib/tmpfiles.d" \
+  "$SSTAGE/usr/lib/udev/rules.d" \
   "$SSTAGE/usr/local/bin" \
+  "$SSTAGE/usr/share/initramfs-tools/hooks" \
+  "$SSTAGE/usr/share/keyrings" \
   "$SSTAGE/usr/share/open-rogue-fw"
 
+# 1. Default ALSA HDMI audio & signed APT repo
 install -m 0644 "$ROOT_DIR/open-rogue-fw/xorg-driver-fugu/asound-fugu.conf" "$SSTAGE/etc/asound.conf"
-printf "fugu_rgx_drm\n" > "$SSTAGE/etc/modules-load.d/fugu-rgx.conf"
-chmod 0644 "$SSTAGE/etc/modules-load.d/fugu-rgx.conf"
-
 install -m 0644 "$ROOT_DIR/apt/fugu-archive-keyring.gpg" \
   "$SSTAGE/usr/share/keyrings/fugu-archive-keyring.gpg"
 cat > "$SSTAGE/etc/apt/sources.list.d/nexus-player-linux.list" << 'EOF'
@@ -164,6 +197,153 @@ deb [arch=amd64 signed-by=/usr/share/keyrings/fugu-archive-keyring.gpg] https://
 EOF
 chmod 0644 "$SSTAGE/etc/apt/sources.list.d/nexus-player-linux.list"
 
+# 2. Native Ubuntu initramfs-tools configuration & U-Boot /boot sync hooks
+cat > "$SSTAGE/etc/initramfs-tools/conf.d/fugu.conf" << 'EOF'
+MODULES=dep
+COMPRESS=zstd
+EOF
+chmod 0644 "$SSTAGE/etc/initramfs-tools/conf.d/fugu.conf"
+
+cat > "$SSTAGE/usr/share/initramfs-tools/hooks/fugu-brcm-firmware" << 'EOF'
+#!/bin/sh
+[ "$1" = "prereqs" ] && exit 0
+. /usr/share/initramfs-tools/hook-functions
+for f in /lib/firmware/brcm/* /usr/lib/firmware/brcm/*; do
+    if [ -f "$f" ]; then
+        copy_file firmware "$f" "/lib/firmware/brcm/$(basename "$f")" || true
+    fi
+done
+exit 0
+EOF
+chmod 0755 "$SSTAGE/usr/share/initramfs-tools/hooks/fugu-brcm-firmware"
+
+cat > "$SSTAGE/etc/kernel/postinst.d/zz-fugu-uboot" << 'EOF'
+#!/bin/sh
+set -e
+KVER="$1"
+VMLINUZ="${2:-/boot/vmlinuz-${KVER}}"
+if [ -f "$VMLINUZ" ]; then
+    [ -f /boot/vmlinuz ] && cp -f /boot/vmlinuz /boot/vmlinuz.old || true
+    cp -f "$VMLINUZ" /boot/vmlinuz.new
+    sync
+    mv -f /boot/vmlinuz.new /boot/vmlinuz
+fi
+if [ -f "/boot/initrd.img-${KVER}" ]; then
+    [ -f /boot/initrd.img ] && cp -f /boot/initrd.img /boot/initrd.img.old || true
+    cp -f "/boot/initrd.img-${KVER}" /boot/initrd.img.new
+    sync
+    mv -f /boot/initrd.img.new /boot/initrd.img
+fi
+sync
+EOF
+chmod 0755 "$SSTAGE/etc/kernel/postinst.d/zz-fugu-uboot"
+
+cat > "$SSTAGE/etc/initramfs/post-update.d/zz-fugu-uboot" << 'EOF'
+#!/bin/sh
+set -e
+KVER="$1"
+INITRD="$2"
+LATEST_KVER="$(ls -1 /boot/vmlinuz-*-fugu 2>/dev/null | sed 's#^/boot/vmlinuz-##' | sort -V | tail -n 1 || true)"
+if [ -n "$INITRD" ] && [ -f "$INITRD" ] && { [ -z "$LATEST_KVER" ] || [ "$KVER" = "$LATEST_KVER" ]; }; then
+    [ -f /boot/initrd.img ] && cp -f /boot/initrd.img /boot/initrd.img.old || true
+    cp -f "$INITRD" /boot/initrd.img.new
+    sync
+    mv -f /boot/initrd.img.new /boot/initrd.img
+    sync
+fi
+EOF
+chmod 0755 "$SSTAGE/etc/initramfs/post-update.d/zz-fugu-uboot"
+
+# 3. Standard systemd / udev / tmpfiles / zram-generator board configurations
+cat > "$SSTAGE/usr/lib/modules-load.d/fugu.conf" << 'EOF'
+fugu_rgx_drm
+bnep
+uhid
+EOF
+chmod 0644 "$SSTAGE/usr/lib/modules-load.d/fugu.conf"
+
+cat > "$SSTAGE/usr/lib/tmpfiles.d/fugu-hardware.conf" << 'EOF'
+w /sys/kernel/reboot/type - - - - pci
+w /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor - - - - schedutil
+w /sys/devices/system/cpu/cpu1/cpufreq/scaling_governor - - - - schedutil
+w /sys/devices/system/cpu/cpu2/cpufreq/scaling_governor - - - - schedutil
+w /sys/devices/system/cpu/cpu3/cpufreq/scaling_governor - - - - schedutil
+EOF
+chmod 0644 "$SSTAGE/usr/lib/tmpfiles.d/fugu-hardware.conf"
+
+cat > "$SSTAGE/usr/lib/systemd/zram-generator.conf.d/fugu.conf" << 'EOF'
+[zram0]
+zram-size = ram / 2
+compression-algorithm = zstd
+swap-priority = 100
+EOF
+chmod 0644 "$SSTAGE/usr/lib/systemd/zram-generator.conf.d/fugu.conf"
+
+cat > "$SSTAGE/usr/lib/udev/rules.d/85-fugu-wifi.rules" << 'EOF'
+ACTION=="add", SUBSYSTEM=="net", KERNEL=="wlan0", RUN+="/usr/sbin/iw dev wlan0 set power_save off"
+EOF
+chmod 0644 "$SSTAGE/usr/lib/udev/rules.d/85-fugu-wifi.rules"
+
+cat > "$SSTAGE/usr/libexec/fugu-usb-gadget" << 'EOF'
+#!/bin/sh
+mountpoint -q /sys/kernel/config || mount -t configfs configfs /sys/kernel/config 2>/dev/null || true
+UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+[ -n "$UDC" ] || exit 0
+G=/sys/kernel/config/usb_gadget/fugu
+mkdir -p "$G/strings/0x409" "$G/configs/c.1/strings/0x409"
+echo 0x1d6b > "$G/idVendor"
+echo 0x0104 > "$G/idProduct"
+echo 0x0200 > "$G/bcdUSB"
+echo 0xef   > "$G/bDeviceClass"
+echo 0x02   > "$G/bDeviceSubClass"
+echo 0x01   > "$G/bDeviceProtocol"
+echo "FUGU0001"             > "$G/strings/0x409/serialnumber"
+echo "ASUS/Google"          > "$G/strings/0x409/manufacturer"
+echo "Nexus Player Ubuntu"  > "$G/strings/0x409/product"
+echo "ACM+NCM"              > "$G/configs/c.1/strings/0x409/configuration"
+echo 500                    > "$G/configs/c.1/MaxPower"
+mkdir -p "$G/functions/acm.usb0" 2>/dev/null && ln -sf "$G/functions/acm.usb0" "$G/configs/c.1/" || true
+if mkdir -p "$G/functions/ncm.usb0" 2>/dev/null; then
+  echo "02:f0:67:00:00:02" > "$G/functions/ncm.usb0/dev_addr" 2>/dev/null || true
+  echo "02:f0:67:00:00:01" > "$G/functions/ncm.usb0/host_addr" 2>/dev/null || true
+  ln -sf "$G/functions/ncm.usb0" "$G/configs/c.1/" || true
+fi
+echo "$UDC" > "$G/UDC" 2>/dev/null || true
+EOF
+chmod 0755 "$SSTAGE/usr/libexec/fugu-usb-gadget"
+
+cat > "$SSTAGE/usr/lib/systemd/system/fugu-usb-gadget.service" << 'EOF'
+[Unit]
+Description=Nexus Player ConfigFS USB Serial & Ethernet Gadget
+After=sys-kernel-config.mount
+Before=network-pre.target serial-getty@ttyGS0.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/fugu-usb-gadget
+
+[Install]
+WantedBy=multi-user.target
+EOF
+chmod 0644 "$SSTAGE/usr/lib/systemd/system/fugu-usb-gadget.service"
+
+cat > "$SSTAGE/usr/lib/systemd/system/fugu-bootguard-clear.service" << 'EOF'
+[Unit]
+Description=Clear Nexus Player U-Boot DRAM Watchdog Bootguard Flag
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/dd if=/dev/zero of=/dev/mem bs=8 count=1 seek=33554400 conv=notrunc
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+chmod 0644 "$SSTAGE/usr/lib/systemd/system/fugu-bootguard-clear.service"
+
+# 4. Hardware verification & showcase utilities
 install -m 0755 "$ROOT_DIR/open-rogue-fw/xorg-driver-fugu/fugu-gui" "$SSTAGE/usr/local/bin/fugu-gui"
 for bin in fugu_2d_bench fugu_kms_test fugu_wayland_demo fugu_x11_demo; do
   install -m 0755 "$USERSPACE_DIR/$bin" "$SSTAGE/usr/local/bin/$bin"
@@ -176,9 +356,43 @@ install -m 0644 "$FW_DIR/rogue_1.72.4.12_v1.fw" \
 
 cat > "$SSTAGE/DEBIAN/conffiles" << 'EOF'
 /etc/asound.conf
-/etc/modules-load.d/fugu-rgx.conf
 /etc/apt/sources.list.d/nexus-player-linux.list
+/etc/initramfs-tools/conf.d/fugu.conf
 EOF
+
+cat > "$SSTAGE/DEBIAN/postinst" << 'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+    # Clean up legacy unmanaged v2.0.x files if upgrading
+    for old_unit in fugu-zram.service fugu-wifi-tuning.service; do
+        systemctl disable --now "$old_unit" >/dev/null 2>&1 || true
+        rm -f "/etc/systemd/system/$old_unit"
+    done
+    rm -f /etc/modules-load.d/fugu-rgx.conf /etc/modules-load.d/fugu-bt.conf \
+          /etc/tmpfiles.d/fugu-reboot.conf /etc/tmpfiles.d/fugu-cpufreq.conf \
+          /etc/systemd/system/fugu-usb-gadget.service \
+          /etc/systemd/system/fugu-bootguard-clear.service \
+          /usr/local/sbin/fugu-usb-gadget.sh /usr/local/sbin/fugu-wifi-keeper.sh
+
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl enable fugu-usb-gadget.service fugu-bootguard-clear.service \
+        serial-getty@ttyGS0.service >/dev/null 2>&1 || true
+    systemd-tmpfiles --create /usr/lib/tmpfiles.d/fugu-hardware.conf >/dev/null 2>&1 || true
+
+    LATEST_KVER="$(ls -1 /boot/vmlinuz-*-fugu 2>/dev/null | sed 's#^/boot/vmlinuz-##' | sort -V | tail -n 1 || true)"
+    if [ -n "$LATEST_KVER" ] && command -v update-initramfs >/dev/null 2>&1; then
+        if [ ! -f "/boot/initrd.img-${LATEST_KVER}" ]; then
+            update-initramfs -c -k "$LATEST_KVER" || true
+        else
+            update-initramfs -u -k "$LATEST_KVER" || true
+        fi
+        /etc/kernel/postinst.d/zz-fugu-uboot "$LATEST_KVER" "/boot/vmlinuz-${LATEST_KVER}" || true
+    fi
+fi
+exit 0
+EOF
+chmod 0755 "$SSTAGE/DEBIAN/postinst"
 
 S_INSTALLED_KB="$(du -sk "$SSTAGE" | awk '{print $1}')"
 cat > "$SSTAGE/DEBIAN/control" << EOF
@@ -188,17 +402,18 @@ Section: admin
 Priority: optional
 Architecture: amd64
 Installed-Size: ${S_INSTALLED_KB}
-Depends: linux-image-fugu, xserver-xorg-video-fugu
-Recommends: alsa-utils, libdrm2, libwayland-client0, libx11-6, labwc, foot, xwayland, openbox, xterm
+Depends: linux-image-fugu, xserver-xorg-video-fugu, initramfs-tools, zstd, systemd-zram-generator, iw
+Recommends: alsa-utils, bluez, wpasupplicant, wireless-regdb, netplan.io, systemd-timesyncd, libdrm2
 Conflicts: fugu-graphics-audio (<< 2.0.0)
 Replaces: fugu-graphics-audio (<< 2.0.0)
 Provides: fugu-graphics-audio
 Maintainer: Nexus Player Mainline Linux <fugu@localhost>
-Description: Board support, GUI launcher & APT repo for ASUS/Google Nexus Player
- Configures default Moorefield HAD v1 HDMI ALSA audio (/etc/asound.conf),
- automatic PowerVR G6430 KMS/2D driver loading, the signed Nexus Player
- Ubuntu 26.04 APT repository, fugu-gui Wayland/X11 launcher, and the 1080p
- hardware verification and 60 FPS demo suite.
+Description: Board support, initramfs hooks & APT repo for ASUS/Google Nexus Player
+ Configures Moorefield HAD v1 HDMI ALSA audio (/etc/asound.conf), native
+ Ubuntu initramfs-tools + U-Boot kernel sync hooks, systemd-zram-generator,
+ USB composite gadget (ttyGS0 + usb0), udev Wi-Fi power-save tuning, cpu
+ schedutil + PCI reboot tmpfiles, U-Boot watchdog bootguard clear, the signed
+ Nexus Player Ubuntu 26.04 APT repository, and hardware demo utilities.
 EOF
 find "$SSTAGE" -type d -exec chmod 0755 {} +
 dpkg-deb -Zgzip --build --root-owner-group "$SSTAGE" \

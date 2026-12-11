@@ -19,8 +19,8 @@ permissions:
 
 env:
   UBOOT_TAG: v2027.01-rc4
-  SUPPORT_VER: 2.0.1-1
-  PKG_REV: '2'
+  SUPPORT_VER: 2.1.0-1
+  PKG_REV: '3'
 
 jobs:
   check-kernel:
@@ -68,7 +68,7 @@ jobs:
               SHOULD_BUILD="false"
             else
               SAFE_VER="$(echo "$UBUNTU_KVER" | tr '~+' '--')"
-              REL_TAG="v2.0.0-ubuntu-${SAFE_VER}"
+              REL_TAG="v${SUPPORT_VER%-*}-ubuntu-${SAFE_VER}"
             fi
           fi
 
@@ -123,7 +123,7 @@ jobs:
       - name: Install initrd dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cpio gzip curl gawk
+          sudo apt-get install -y --no-install-recommends cpio gzip busybox-static
 
       - name: Build initrd-ubuntu-fugu-oss.cpio.gz
         run: |
@@ -214,12 +214,12 @@ jobs:
              open-rogue-fw/tools/fugu_x11_demo \
              userspace-out/
 
-          # Guard against accidental x86-64-v3/v4 AVX/AVX-512 instructions (%ymm / %zmm)
-          if objdump -d userspace-out/* | grep -qE '%[yz]mm'; then
-            echo "ERROR: AVX/AVX-512 register found in userspace binary (unsupported on Atom Z3560)!" >&2
+          # Guard against accidental x86-64-v3/v4 AVX/AVX-512 or BMI1/BMI2 instructions
+          if objdump -d userspace-out/* | grep -qE '%[yz]mm|\b(rorx|andn|shlx|sarx|shrx|mulx|bzhi|pdep|pext)\b'; then
+            echo "ERROR: x86-64-v3/v4 (AVX/BMI) instruction found in userspace binary (unsupported on Atom Z3560)!" >&2
             exit 1
           fi
-          echo "Verified: zero AVX/AVX-512 instructions in Ubuntu 26.04 userspace binaries."
+          echo "Verified: zero AVX/AVX-512/BMI instructions in Ubuntu 26.04 userspace binaries."
           ls -lh userspace-out/
 
       - uses: actions/upload-artifact@v7

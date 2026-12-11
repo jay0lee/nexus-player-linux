@@ -1,15 +1,16 @@
 # Installation Guide: Nexus Player → Ubuntu 26.04 LTS Desktop & Server
 
-Follow these **linear steps in order** — there is no jumping around. In **Step 3**, simply pick **either** prebuilt binaries (no compiler needed, ~30 seconds) **or** compiling from source; after **Step 6**, you have a clean base Ubuntu 26.04 LTS system and can optionally pick a lightweight desktop in **Step 7** (`Labwc`, `Lubuntu/LXQt`, or `Xubuntu/XFCE`).
+Follow these **4 linear steps** (plus an optional **Step 5** if you want a lightweight desktop) — there is no jumping around or manual serial scripting.
 
 ---
 
 ## Prerequisites
 
-- **Hardware:** ASUS/Google Nexus Player (`fugu`), power adapter, and a Micro-USB data cable plugged into your Mac or Linux computer (an HDMI monitor is optional but helpful).
-- **Host Tools:** `adb`, `fastboot`, `curl`, `cpio`, `gzip` (and `git`, `python3`, `iasl`, `gcc` **only** if you choose to compile from source in Step 3B).
+- **Hardware:** ASUS/Google Nexus Player (`fugu`), power adapter, and a Micro-USB data cable plugged into your Linux or macOS computer (an HDMI monitor/TV is optional for server setups).
+- **Host Tools:** `adb`, `fastboot`, `curl`, `cpio`, `gzip`.
 
-Clone this repository and download the official **[TWRP `3.4.0-0` for Nexus Player (`fugu`)](https://dl.twrp.me/fugu/twrp-3.4.0-0-fugu.img.html)** image (used temporarily in RAM for backup and installation — never permanently flashed):
+Clone this repository and download the official **[TWRP `3.4.0-0` for Nexus Player (`fugu`)](https://dl.twrp.me/fugu/twrp-3.4.0-0-fugu.img.html)** image (booted temporarily in RAM for backup and installation — never permanently flashed):
+
 ```bash
 git clone https://github.com/jay0lee/nexus-player-linux.git
 cd nexus-player-linux
@@ -24,74 +25,38 @@ echo "260d3074c3e7cafa2f4a55535b4de4712e63f65246e5e2fd89529d5d2363ccff  twrp-3.4
 ## Step 1: Unlock the Bootloader & Boot TWRP
 
 1. Enter **Fastboot** by holding the **bottom button** on the Nexus Player while plugging in power (~3 seconds) until the Fastboot screen appears.
-2. Verify Fastboot sees the device, unlock it *(wipes Android userdata)*, and boot TWRP into RAM:
+2. Verify Fastboot sees the device, unlock it *(if not already unlocked — wipes Android userdata)*, and boot TWRP into RAM:
    ```bash
    fastboot devices
    fastboot oem unlock
    fastboot boot twrp-3.4.0-0-fugu.img
    ```
-   Wait ~15 seconds until `adb devices` shows your Nexus Player in `recovery`.
 
 ---
 
-## Step 2: Back Up Your Device & Extract Broadcom Wi-Fi/BT Firmware
+## Step 2: Back Up Your Device & Flash Ubuntu 26.04 LTS
 
 > [!CAUTION]
-> **Do not skip this step.** Keep `backups/` safe — it contains your device's unique `factory` partition and stock `boot.img` so you can restore stock Android at any time.
+> Keep the generated `backups/` folder safe — it contains your device's unique `factory` partition and stock `boot.img` so you can restore stock Android at any time.
 
-While still booted in TWRP, run:
+Run the all-in-one TWRP preparation script:
+
 ```bash
-mkdir -p backups brcm-firmware
-
-# 1. Back up all critical partitions
-for p in boot:mmcblk0p1 recovery:mmcblk0p2 fastboot:mmcblk0p3 factory:mmcblk0p4 \
-         splashscreen:mmcblk0p5 panic:mmcblk0p6 misc:mmcblk0p7 temp:mmcblk0p8; do
-  name="${p%%:*}"; dev="${p##*:}"
-  adb shell "dd if=/dev/block/$dev bs=1048576 2>/dev/null" > "backups/${name}.img"
-done
-adb shell "dd if=/dev/block/mmcblk0boot0 bs=1048576 2>/dev/null" > backups/mmcblk0boot0.img
-adb shell "dd if=/dev/block/mmcblk0boot1 bs=1048576 2>/dev/null" > backups/mmcblk0boot1.img
-adb shell "dd if=/dev/block/mmcblk0 bs=1048576 count=1 2>/dev/null" > backups/mmcblk0_gpt_1m.bin
-
-# 2. Extract your device's Broadcom Wi-Fi calibration, MAC address & Bluetooth patch,
-#    plus fetch the mainline Linux BCM4354 firmware from kernel.org:
-adb shell "mkdir -p /mnt/sys /mnt/fac && mount -o ro /dev/block/mmcblk0p10 /mnt/sys 2>/dev/null || true; mount -o ro /dev/block/mmcblk0p4 /mnt/fac 2>/dev/null || true"
-adb pull /mnt/sys/etc/wifi/bcmdhd.cal brcm-firmware/bcmdhd.cal
-adb pull /mnt/sys/vendor/firmware/BCM4350C0.hcd brcm-firmware/BCM4350C0.hcd
-adb pull /mnt/fac/wifi/mac.txt brcm-firmware/mac.txt 2>/dev/null || true
-curl -fL "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/cypress/cyfmac4354-sdio.bin" \
-  -o brcm-firmware/brcmfmac4354-sdio.bin
-curl -fL "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/cypress/cyfmac4354-sdio.clm_blob" \
-  -o brcm-firmware/brcmfmac4354-sdio.clm_blob
-ls -lh brcm-firmware/
+./scripts/prepare_emmc_in_twrp.sh
 ```
-*(Proprietary Broadcom firmware is not redistributed in GitHub Releases; `prepare_emmc_in_twrp.sh` automatically normalizes `bcmdhd.cal`, `mac.txt`, and `BCM4350C0.hcd` into the filenames expected by mainline `brcmfmac` and `btbcm`.)*
 
----
+This single command automatically:
+1. **Backs up** all critical stock partitions (`boot`, `recovery`, `fastboot`, `factory`, `boot0`, `boot1`, GPT) into `./backups/`.
+2. **Extracts** your device's proprietary Broadcom Wi-Fi calibration (`bcmdhd.cal`), MAC address (`mac.txt`), and Bluetooth patch (`BCM4350C0.hcd`) into `./brcm-firmware/` and fetches mainline `cyfmac4354-sdio.{bin,clm_blob}` from `kernel.org`.
+3. **Downloads & SHA-256-verifies** the latest GitHub-attested bootstrap images (`./dist/`) and official `ubuntu-base-26.04-base-amd64.tar.gz` *(or uses your locally compiled images if `./dist/` is already populated — see below)*.
+4. **Formats** `mmcblk0p11` (`5.8 GiB` ext4), writes the first-boot setup, flashes U-Boot to `mmcblk0p1`, and reboots.
 
-## Step 3: Get the One-Time Bootstrap Images (`dist/`)
-
-You only need the U-Boot + initrd + initial kernel bootstrap files once during installation — afterward, all kernel, GPU, Xorg, and audio updates (`fugu-support`, `linux-image-fugu`, `xserver-xorg-video-fugu`) arrive automatically via standard `apt update && apt upgrade`!
-
-### Option A: Download GitHub-Attested Bootstrap Images *(Recommended — ~30 seconds)*
-
-Download the verified 100% open-source, GitHub Actions-built bootstrap assets from **[GitHub Releases (`latest`)](https://github.com/jay0lee/nexus-player-linux/releases/latest)**:
-```bash
-mkdir -p dist
-BASE="https://github.com/jay0lee/nexus-player-linux/releases/latest/download"
-for f in fugu-uboot-standalone-oss.img initrd-ubuntu-fugu-oss.cpio.gz SHA256SUMS.txt; do
-  curl -fL "$BASE/$f" -o "dist/$f"
-done
-VMLINUZ_NAME="$(awk '/vmlinuz-.*-fugu$/ {print $2}' dist/SHA256SUMS.txt | head -n 1)"
-curl -fL "$BASE/$VMLINUZ_NAME" -o "dist/$VMLINUZ_NAME"
-(cd dist && grep -E "standalone-oss|initrd-ubuntu|vmlinuz-" SHA256SUMS.txt | shasum -a 256 -c -)
-```
-*(Optional — verify cryptographic SLSA build provenance directly with GitHub CLI: `gh attestation verify dist/fugu-uboot-standalone-oss.img --repo jay0lee/nexus-player-linux`.)*
-
-Proceed straight to **Step 4**.
+*(If `droidboot` pauses once at the Fastboot screen after rebooting out of TWRP, run `fastboot continue`.)*
 
 <details>
-<summary><strong>Option B: Compile U-Boot & Ubuntu Linux 7.0-fugu from Source (~10 minutes)</strong></summary>
+<summary><strong>Optional: Compile U-Boot, Ubuntu Linux 7.0-fugu & .deb Packages from Source (~10 minutes)</strong></summary>
+
+If you prefer compiling everything yourself instead of using the GitHub Actions-built binaries, populate `./dist/` **before** running `./scripts/prepare_emmc_in_twrp.sh`:
 
 1. **Build U-Boot (`v2027.01-rc4` + SFI→ACPI 6.6 patch):**
    ```bash
@@ -106,9 +71,9 @@ Proceed straight to **Step 4**.
    make -j$(nproc) NO_PYTHON=1 NO_SDL=1 u-boot.bin
    cd ../..
    ```
-2. **Build Ubuntu 26.04 `linux-source-7.0.0` + `.ko` modules (on Ubuntu 26.04):**
+2. **Build Ubuntu 26.04 `linux-source-7.0.0` + `open-rogue-fw` (on Ubuntu 26.04):**
    ```bash
-   sudo apt-get update && sudo apt-get install -y linux-source-7.0.0
+   sudo apt-get update && sudo apt-get install -y linux-source-7.0.0 busybox-static
    mkdir -p build && tar -xjf /usr/src/linux-source-7.0.0/linux-source-7.0.0.tar.bz2 -C build
    cd build/linux-source-7.0.0
    patch -p1 < ../../kernel/patches/0001-fugu-moorefield-linux-7.0.patch
@@ -129,111 +94,89 @@ Proceed straight to **Step 4**.
      --cmdline "fugu_bootmode=emmc" \
      -o dist/fugu-uboot-standalone.img
    ```
-   *(See [scripts/package_fugu_debs.sh](../scripts/package_fugu_debs.sh) and [open-rogue-fw/README.md](../open-rogue-fw/README.md) if you also want to build the `.deb` packages offline rather than pulling them from the APT repo.)*
+   *(See [scripts/package_fugu_debs.sh](../scripts/package_fugu_debs.sh) and [open-rogue-fw/README.md](../open-rogue-fw/README.md) if you also want to build the `.deb` packages offline into `./dist/*.deb`.)*
 </details>
 
 ---
 
-## Step 4: Write Ubuntu 26.04 LTS & U-Boot to eMMC
+## Step 3: Enable USB Internet Sharing (Hands-Free First-Boot Setup)
 
-Still in the **same TWRP session** from Step 2:
+After ~15 seconds, the Nexus Player boots into Linux `7.0` and exposes a **Micro-USB Ethernet** interface (`Nexus Player Ubuntu`) to your computer.
 
-1. Download the official Ubuntu 26.04 LTS (`resolute`) `amd64` base tarball into the repo root:
-   ```bash
-   curl -fL https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release/ubuntu-base-26.04-base-amd64.tar.gz \
-     -o ubuntu-base-26.04-base-amd64.tar.gz
-   ```
-2. Run the automated eMMC prep script (automatically overlays your `brcm-firmware/` into `/boot/initrd.img`, formats `mmcblk0p11`, extracts Ubuntu, flashes `mmcblk0p1`, and reboots):
-   ```bash
-   ./scripts/prepare_emmc_in_twrp.sh
-   ```
-*(If `droidboot` pauses once at the Fastboot screen after rebooting from TWRP, run `fastboot continue` to clear its sticky fastboot flag.)*
+Enable internet sharing from your host computer over Micro-USB:
 
----
+- **Linux host:** Replace `<usb-iface>` with the new USB Ethernet interface shown in `ip -br link` (e.g. `enx02f067000001`):
+  ```bash
+  sudo ip addr replace 10.77.0.1/24 dev <usb-iface>
+  sudo ip link set <usb-iface> up
+  sudo sysctl -w net.ipv4.ip_forward=1
+  sudo iptables -t nat -A POSTROUTING -s 10.77.0.0/24 -j MASQUERADE
+  ```
+- **macOS host:** Open **System Settings → General → Sharing → Internet Sharing**, share your active Wi-Fi/Ethernet connection **To computers using: Nexus Player Ubuntu**, and toggle **Internet Sharing** on.
 
-## Step 5: Complete First-Boot Setup Over Micro-USB Serial
-
-After ~15 seconds, the Nexus Player boots into Linux `7.0` and exposes a **Micro-USB serial console** (`/dev/cu.usbmodem*` on macOS, `/dev/ttyACM0` on Linux) and **Micro-USB Ethernet** (`169.254.77.2` / `10.77.0.2`).
-
-1. **Share internet from your host computer over Micro-USB** *(recommended, since `ubuntu-base` does not have `iw` or `wpasupplicant` installed yet)*:
-   - **Linux host:** Replace `<usb-iface>` with the new USB Ethernet interface from `ip -br link` (e.g. `enx02f067000001`), and stop `ModemManager` if running so it does not probe `/dev/ttyACM0`:
-     ```bash
-     sudo systemctl stop ModemManager 2>/dev/null || true
-     sudo ip addr add 10.77.0.1/24 dev <usb-iface>
-     sudo ip link set <usb-iface> up
-     sudo sysctl -w net.ipv4.ip_forward=1
-     sudo iptables -t nat -A POSTROUTING -s 10.77.0.0/24 -j MASQUERADE
-     ```
-   - **macOS host:** Open **System Settings → General → Sharing → Internet Sharing**, share from your active Wi-Fi/Ethernet connection **To computers using: Nexus Player Ubuntu** (or assign `10.77.0.1/24` to that interface and enable NAT). If using macOS Internet Sharing's built-in `192.168.2.x` subnet, run `ip addr add 192.168.2.2/24 dev usb0 && ip route replace default via 192.168.2.1 dev usb0` on the Nexus Player below; for `10.77.0.1`, use `ip route replace default via 10.77.0.1 dev usb0`.
-2. **Open the Micro-USB serial console** from your computer:
-   ```bash
-   screen /dev/cu.usbmodem* 115200   # Linux: screen /dev/ttyACM0 115200
-   ```
-3. **Add the default route via USB and run `fugu-finish-install`** on the Nexus Player:
-   ```bash
-   ip route replace default via 10.77.0.1 dev usb0   # or 192.168.2.1 if using macOS Internet Sharing
-   fugu-finish-install
-   ```
-   This installs `systemd`, `openssh-server`, `wpasupplicant`, `bluez`, `alsa-utils`, and **`fugu-support`** (which pulls `linux-image-fugu` and `xserver-xorg-video-fugu` directly from our GPG-signed APT repository), configures the default user (`fugu` / `fugu`), Micro-USB gadget (`fugu-usb-gadget.service`), `512 MiB` ZRAM swap, `schedutil` (`500 MHz – 1.833 GHz`), Wi-Fi tuning, the 1080p HDMI login banner, and the `FUGUTRY1` watchdog clear service, then **reboots hands-free into full Ubuntu 26.04 LTS** with 1080p@60Hz Atomic KMS + HDMI audio active.
+**No serial typing is needed:** As soon as internet is reachable over Micro-USB (`10.77.0.1` or macOS `192.168.2.1`), the Nexus Player **automatically** syncs its RTC clock, installs standard **`ubuntu-minimal`** + **`fugu-support`** (`linux-image-fugu`, `xserver-xorg-video-fugu`, `initramfs-tools`, `systemd-zram-generator`, `systemd-timesyncd`, `netplan.io`, `openssh-server`, `wpasupplicant`, `bluez`, `alsa-utils`) while streaming progress live on HDMI (and `/dev/ttyACM0` / `/dev/cu.usbmodem*`), builds a native Ubuntu `initramfs`, and **reboots hands-free (~2–3 minutes total)** into full Ubuntu 26.04 LTS!
 
 ---
 
-## Step 6: Connect & Configure Wi-Fi
+## Step 4: Connect Over SSH & Configure Wi-Fi (Netplan)
 
-Once rebooted (~20 seconds), SSH over Micro-USB:
+Once rebooted (~20 seconds), SSH in over Micro-USB (default login: **`fugu`** / **`fugu`**):
+
 ```bash
-# macOS (find the "Nexus Player Ubuntu" interface via: networksetup -listallhardwareports)
-ssh -B en9 fugu@169.254.77.2   # default password: fugu
-
-# Linux
+# Linux host
 ssh fugu@10.77.0.2
+
+# macOS host (with Internet Sharing enabled — or use 169.254.77.2 via ssh -B <iface>)
+ssh fugu@192.168.2.2
 ```
 
-To connect to your WPA2 Wi-Fi network permanently (storing only a one-way PBKDF2 hex PSK, never the plaintext passphrase):
+Change your default password (`passwd`), and configure WPA2 Wi-Fi using standard **Ubuntu Netplan** (storing only a one-way PBKDF2 64-hex PSK, never your plaintext passphrase):
+
 ```bash
-# 1. Generate the 64-hex-character PSK (copy ONLY the un-commented psk=... line)
+# 1. Generate the 64-hex-character PSK (copy ONLY the un-commented 64-hex psk=... value)
 wpa_passphrase "YOUR_WIFI_SSID"
 
-# 2. Write /etc/wpa_supplicant/wpa_supplicant-nl80211-wlan0.conf (chmod 600)
-sudo tee /etc/wpa_supplicant/wpa_supplicant-nl80211-wlan0.conf > /dev/null << 'EOF'
-ctrl_interface=DIR=/run/wpa_supplicant GROUP=netdev
-update_config=0
-country=US
-
-network={
-    ssid="YOUR_WIFI_SSID"
-    scan_ssid=1
-    proto=RSN
-    key_mgmt=WPA-PSK
-    pairwise=CCMP
-    group=CCMP
-    ieee80211w=0
-    psk=<PASTE_64_HEX_PSK_HERE>
-}
+# 2. Create /etc/netplan/50-wifi.yaml (chmod 600) and apply
+sudo tee /etc/netplan/50-wifi.yaml > /dev/null << 'EOF'
+network:
+  version: 2
+  renderer: networkd
+  wifis:
+    wlan0:
+      dhcp4: true
+      dhcp4-overrides:
+        route-metric: 100
+      optional: true
+      access-points:
+        "YOUR_WIFI_SSID":
+          auth:
+            key-management: psk
+            password: <PASTE_64_HEX_PSK_HERE>
 EOF
-sudo chmod 600 /etc/wpa_supplicant/wpa_supplicant-nl80211-wlan0.conf
-sudo systemctl enable --now wpa_supplicant-nl80211@wlan0.service
+sudo chmod 600 /etc/netplan/50-wifi.yaml
+sudo netplan apply
 ```
-Change your default password (`passwd`), and your base Ubuntu 26.04 LTS `x86_64` install is complete! If you are running the Nexus Player as a headless home server, you can stop right here — or continue to **Step 7** for a lightweight HDMI desktop.
 
-*(Optional hardware verification: `fugu-support` includes test demos to confirm 1080p@60Hz KMS, PowerVR `G6430` 2D acceleration, and HDMI audio before installing a full desktop — run `speaker-test -D default -c 2 -t wav -l 1` for audio, or `sudo fugu-gui wayland-demo` followed by `sudo fugu-gui stop` for the 60 FPS graphics showcase.)*
+Your base Ubuntu 26.04 LTS `x86_64` install is now complete! If you are running the Nexus Player as a headless server, you can stop right here — or continue to **Step 5** for a lightweight HDMI desktop.
+
+*(Optional hardware verification: `fugu-support` includes test demos to confirm 1080p@60Hz KMS, PowerVR `G6430` 2D acceleration, and HDMI audio — run `speaker-test -D default -c 2 -t wav -l 1` for audio, or `sudo fugu-gui wayland-demo` followed by `sudo fugu-gui stop` for the 60 FPS graphics showcase.)*
 
 ---
 
-## Step 7 (Optional): Install a Lightweight Desktop Environment
+## Step 5 (Optional): Install a Lightweight Desktop Environment
 
 > [!IMPORTANT]
 > **Avoid standard `ubuntu-desktop` (GNOME) and Snap browsers (`firefox` / `chromium`):**
-> The Nexus Player has `1 GiB` of RAM (`+ 512 MiB` ZRAM), `~5.8 GiB` of usable eMMC root storage, and 2D hardware acceleration (no 3D OpenGL/Vulkan). Standard GNOME and Snap packages will exhaust RAM and disk space. Instead, use `--no-install-recommends` with **Labwc**, **LXQt (Lubuntu)**, or **XFCE (Xubuntu)** below, paired with native `.deb` browsers.
+> The Nexus Player has `1 GiB` of RAM (`+ ~470 MiB` ZRAM), `~5.8 GiB` of usable eMMC root storage, and 2D hardware acceleration (no 3D OpenGL/Vulkan). Standard GNOME and Snap packages will exhaust RAM and disk space. Instead, use `--no-install-recommends` with **Labwc**, **LXQt (Lubuntu)**, or **XFCE (Xubuntu)** below, paired with native `.deb` browsers.
 
-### Option A: Labwc Wayland Desktop + Lightweight Browser *(Recommended — `~175 MiB` Idle RAM)*
+### Option A: Labwc Wayland Desktop + Lightweight Browser *(Recommended — `~165 MiB` Idle RAM)*
 
-`labwc` is a fast, Openbox-style stacking Wayland compositor that renders directly into zero-copy `1080p@60Hz` KMS scanout buffers (`WLR_RENDERER=pixman`) using the hardware `64x64` cursor plane, paired with `waybar` (top panel), `fuzzel` (app launcher), `foot` (terminal), `pcmanfm` (file manager), and lightweight native `.deb` browsers (`netsurf-gtk` and `luakit`). The entire OS + desktop + both browsers uses only **`~1.2 GiB`** of disk space, leaving **`4.3 GiB` free** on internal eMMC:
+`labwc` is a fast, Openbox-style stacking Wayland compositor that renders directly into zero-copy `1080p@60Hz` KMS scanout buffers (`WLR_RENDERER=pixman`) using the hardware `64x64` cursor plane, paired with `waybar` (top panel), `fuzzel` (app launcher), `foot` (terminal), `pcmanfm` (file manager), and lightweight native `.deb` browsers (`netsurf-gtk` and `luakit`). The entire OS + desktop + both browsers uses only **`~1.3 GiB`** of disk space, leaving **`>4.2 GiB` free** on internal eMMC:
 
 ```bash
 sudo apt update
 sudo apt install -y --no-install-recommends \
-  libpam-systemd seatd greetd tuigreet \
+  seatd greetd tuigreet \
   labwc waybar fuzzel swaybg foot pcmanfm \
   netsurf-gtk luakit \
   fonts-dejavu-core fonts-liberation2 fonts-font-awesome adwaita-icon-theme
@@ -276,7 +219,7 @@ cat > ~/.config/labwc/menu.xml << 'EOF'
 EOF
 ```
 
-Enable `greetd` to start on HDMI at boot (uncomment the `[initial_session]` block if you want the Nexus Player to boot straight into the desktop on a TV without needing a keyboard to log in):
+Enable `greetd` to start on HDMI at boot (uncomment `[initial_session]` if you want the Nexus Player to boot straight into the desktop on a TV without needing a keyboard to log in):
 
 ```bash
 sudo tee /etc/greetd/config.toml > /dev/null << 'EOF'
@@ -292,7 +235,8 @@ user = "_greetd"
 # command = "env WLR_RENDERER=pixman labwc"
 # user = "fugu"
 EOF
-sudo systemctl enable --now greetd
+sudo systemctl enable greetd
+sudo systemctl restart "user@$(id -u).service" greetd
 ```
 
 ### Option B: Minimal Lubuntu / LXQt Desktop (`X11` — `~240 MiB` Idle RAM)
@@ -302,7 +246,7 @@ Installs a minimal LXQt desktop on Xorg (avoiding the `4+ GiB` full `lubuntu-des
 ```bash
 sudo apt update
 sudo apt install -y --no-install-recommends \
-  libpam-systemd xserver-xorg-core xserver-xorg-input-libinput xinit x11-xserver-utils \
+  xserver-xorg-core xserver-xorg-input-libinput xinit x11-xserver-utils \
   lightdm lightdm-gtk-greeter \
   lxqt-core openbox qterminal pcmanfm-qt featherpad \
   netsurf-gtk luakit fonts-dejavu-core fonts-liberation2 adwaita-icon-theme
@@ -316,7 +260,7 @@ Installs a classic XFCE desktop on Xorg (avoiding the `4+ GiB` full `xubuntu-des
 ```bash
 sudo apt update
 sudo apt install -y --no-install-recommends \
-  libpam-systemd xserver-xorg-core xserver-xorg-input-libinput xinit x11-xserver-utils \
+  xserver-xorg-core xserver-xorg-input-libinput xinit x11-xserver-utils \
   lightdm lightdm-gtk-greeter \
   xfce4 xfce4-terminal thunar mousepad \
   netsurf-gtk luakit fonts-dejavu-core fonts-liberation2 adwaita-icon-theme
@@ -327,28 +271,15 @@ sudo systemctl enable --now lightdm
 ### Choosing a Native `.deb` Browser on `1 GiB` RAM
 
 - **`netsurf-gtk`** *(included above, `~35 MiB` RAM)*: Instant launch and ultra-low memory usage; great for documentation, news, Wikipedia, and local LAN dashboards.
-- **`luakit`** *(included above, `~120–220 MiB` RAM)*: Lightweight WebKitGTK browser with modern HTML5/JavaScript support (set `WEBKIT_DISABLE_COMPOSITING_MODE=1` as shown above).
+- **`luakit`** *(included above, `~120–220 MiB` RAM)*: Lightweight WebKitGTK browser with modern HTML5/JavaScript support (`WEBKIT_DISABLE_COMPOSITING_MODE=1`).
 - **`falkon`** *(`sudo apt install --no-install-recommends falkon`, `~280–400 MiB` RAM)*: Full Chromium/QtWebEngine `.deb` browser (no Snap) when full web-app compatibility is needed — stick to 1–2 open tabs at a time (`--disable-gpu`).
-
-### Upgrading an Existing `v1.x` Installation to the APT Repository
-
-If you installed `v1.0.0` or `v1.1.0` earlier, add the GPG-signed APT repository once to switch onto the Ubuntu `7.0` kernel track and receive automatic weekly `apt` updates:
-```bash
-curl -fsSL https://jay0lee.github.io/nexus-player-linux/apt/fugu-archive-keyring.gpg \
-  | sudo tee /usr/share/keyrings/fugu-archive-keyring.gpg >/dev/null
-echo "deb [arch=amd64 signed-by=/usr/share/keyrings/fugu-archive-keyring.gpg] https://jay0lee.github.io/nexus-player-linux/apt resolute main" \
-  | sudo tee /etc/apt/sources.list.d/nexus-player-linux.list
-sudo apt update && sudo apt install -y fugu-support
-sudo usermod -aG audio,video,render "$USER"
-sudo reboot
-```
-From then on, standard `sudo apt update && sudo apt upgrade` keeps your kernel and drivers up to date automatically.
 
 ---
 
 ## Restoring Stock Android
 
 Because `boot0`, `boot1`, `fastboot`, `recovery`, and `factory` are never modified, you can revert to stock Android at any time by booting TWRP and restoring your `backups/boot.img`:
+
 ```bash
 fastboot boot twrp-3.4.0-0-fugu.img
 adb push backups/boot.img /tmp/boot.img

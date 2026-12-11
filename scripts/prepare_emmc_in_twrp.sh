@@ -39,7 +39,13 @@ for req in "$STANDALONE_IMG" "$BASE_INITRD" "${VMLINUZ:-$DIST_DIR/vmlinuz-fugu}"
 done
 
 echo "=== [1/5] Checking ADB connection to TWRP ==="
-adb get-state >/dev/null
+adb wait-for-recovery
+# Wait for TWRP's initial MTP/ADB USB gadget re-enumeration to settle
+for _ in 1 2 3 4 5; do
+  adb shell "grep -q 'MTP Enabled' /tmp/recovery.log 2>/dev/null" && break
+  sleep 1
+done
+adb wait-for-recovery
 
 TMPDIR="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR"' EXIT
@@ -54,29 +60,47 @@ else
 fi
 
 echo "=== [3/5] Formatting /dev/block/mmcblk0p11 (5.8 GiB ext4) and extracting Ubuntu 26.04 ==="
+mkdir -p "$TMPDIR/initrd-extract"
+(cd "$TMPDIR/initrd-extract" && gzip -dc "$BASE_INITRD" | cpio -idmu bin/busybox 2>/dev/null)
 adb push "$UBUNTU_TARBALL" /tmp/ubuntu-base.tar.gz
 adb push "$VMLINUZ" /tmp/vmlinuz
 adb push "$FINAL_INITRD" /tmp/initrd.img
+adb push "$TMPDIR/initrd-extract/bin/busybox" /tmp/busybox
 adb push "$ROOT_DIR/apt/fugu-archive-keyring.gpg" /tmp/fugu-archive-keyring.gpg
 adb push "$STANDALONE_IMG" /tmp/fugu-uboot-standalone.img
 
-adb shell '
+OUT="$(adb shell '
 set -e
-umount /data /mnt/ubuntu 2>/dev/null || true
-mke2fs -F -t ext4 -L ubuntu-fugu -O ^metadata_csum_seed,^orphan_file /dev/block/mmcblk0p11 2>/dev/null \
+# Disable TWRP MTP first so recovery releases its file handles on /data (/dev/block/mmcblk0p11)
+twrp set tw_mtp_enabled 0 >/dev/null 2>&1 || true
+umount /sdcard /data /mnt/ubuntu 2>/dev/null || umount -l /sdcard /data /mnt/ubuntu 2>/dev/null || true
+sleep 1
+mke2fs -F -t ext4 -L ubuntu-fugu -O ^metadata_csum_seed,^orphan_file /dev/block/mmcblk0p11 \
   || mke2fs -F -t ext4 -L ubuntu-fugu /dev/block/mmcblk0p11
 mkdir -p /mnt/ubuntu
 mount -t ext4 /dev/block/mmcblk0p11 /mnt/ubuntu
 tar -xzpf /tmp/ubuntu-base.tar.gz -C /mnt/ubuntu
 mkdir -p /mnt/ubuntu/boot /mnt/ubuntu/root/local-debs /mnt/ubuntu/lib/firmware/brcm \
-         /mnt/ubuntu/usr/local/sbin /mnt/ubuntu/usr/share/keyrings /mnt/ubuntu/etc/apt/sources.list.d
+         /mnt/ubuntu/usr/local/bin /mnt/ubuntu/usr/local/sbin \
+         /mnt/ubuntu/usr/share/keyrings /mnt/ubuntu/etc/apt/sources.list.d
 cp /tmp/vmlinuz /mnt/ubuntu/boot/vmlinuz
 cp /tmp/initrd.img /mnt/ubuntu/boot/initrd.img
+cp /tmp/busybox /mnt/ubuntu/usr/local/bin/busybox
+chmod 0755 /mnt/ubuntu/usr/local/bin/busybox
+for applet in ip ping ifconfig route udhcpc ntpd hwclock wget; do
+  ln -sf /usr/local/bin/busybox "/mnt/ubuntu/usr/local/sbin/$applet"
+done
 cp /tmp/fugu-archive-keyring.gpg /mnt/ubuntu/usr/share/keyrings/fugu-archive-keyring.gpg
 chmod 0644 /mnt/ubuntu/usr/share/keyrings/fugu-archive-keyring.gpg
 echo "deb [arch=amd64 signed-by=/usr/share/keyrings/fugu-archive-keyring.gpg] https://jay0lee.github.io/nexus-player-linux/apt resolute main" \
   > /mnt/ubuntu/etc/apt/sources.list.d/nexus-player-linux.list
-'
+echo FUGU_PREP_STEP3_OK
+')"
+printf "%s\n" "$OUT"
+if ! printf "%s\n" "$OUT" | grep -q "FUGU_PREP_STEP3_OK"; then
+  echo "ERROR: Failed to format/mount /dev/block/mmcblk0p11 in TWRP!" >&2
+  exit 1
+fi
 
 for deb in "$DIST_DIR"/*.deb; do
   [ -f "$deb" ] && adb push "$deb" /mnt/ubuntu/root/local-debs/ || true
@@ -130,6 +154,7 @@ if [ -n "$UDC" ]; then
   ip link set usb0 up 2>/dev/null || true
   ip addr add 169.254.77.2/16 dev usb0 2>/dev/null || true
   ip addr add 10.77.0.2/24 dev usb0 2>/dev/null || true
+  ip route add default via 10.77.0.1 dev usb0 2>/dev/null || true
 fi
 
 cat > /etc/resolv.conf << 'DNS'
@@ -155,29 +180,51 @@ cat > "$TMPDIR/fugu-finish-install" << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "=== [1/4] Checking internet connectivity ==="
+echo "=== [1/4] Checking internet connectivity & syncing UTC clock ==="
 if ! ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1; then
   echo "No internet yet. Bring up Wi-Fi or USB internet sharing first, then re-run fugu-finish-install."
-  echo "Tip (if you have an open Wi-Fi):  ip link set wlan0 up && iw dev wlan0 connect \"SSID\" && dhclient wlan0"
-  echo "Tip (USB sharing from host):      ip route add default via 10.77.0.1 dev usb0"
+  echo "Tip (USB sharing from Linux host): ip route replace default via 10.77.0.1 dev usb0"
+  echo "Tip (macOS Internet Sharing):      ip addr add 192.168.2.2/24 dev usb0 && ip route replace default via 192.168.2.1 dev usb0"
   exit 1
 fi
 
+if [ "$(/bin/date -u +%Y)" -lt 2026 ]; then
+  echo "Syncing system clock (RTC was reset during recovery)..."
+  ntpd -n -q -p time.google.com -p pool.ntp.org >/dev/null 2>&1 || {
+    HTTP_DATE="$(wget -S --spider http://archive.ubuntu.com/ubuntu/ 2>&1 | sed -n 's/^[[:space:]]*Date:[[:space:]]*//p' | head -n 1)"
+    [ -n "$HTTP_DATE" ] && /bin/date -u -s "$HTTP_DATE" >/dev/null 2>&1 || true
+  }
+  hwclock -w -u 2>/dev/null || true
+fi
+echo "Current UTC time: $(/bin/date -u)"
+
 echo "=== [2/4] Installing Ubuntu 26.04 packages & Nexus Player fugu-support via APT ==="
 export DEBIAN_FRONTEND=noninteractive
-apt-get install -y --no-install-recommends ca-certificates 2>/dev/null || true
+if [ -f /etc/apt/sources.list.d/nexus-player-linux.list ] && [ ! -f /etc/ssl/certs/ca-certificates.crt ]; then
+  mv /etc/apt/sources.list.d/nexus-player-linux.list /etc/apt/sources.list.d/nexus-player-linux.list.bootstrap
+fi
 apt-get update
 apt-get install -y --no-install-recommends \
-  systemd systemd-sysv libpam-systemd dbus udev kmod initramfs-tools \
-  openssh-server sudo locales ca-certificates curl gpg \
+  ca-certificates systemd systemd-sysv libpam-systemd dbus udev kmod initramfs-tools \
+  openssh-server sudo locales curl gpg \
   iproute2 iputils-ping iw wpasupplicant wireless-regdb bluez \
   alsa-utils bsdextrautils nano vim-tiny htop net-tools
+
+if [ -f /etc/apt/sources.list.d/nexus-player-linux.list.bootstrap ]; then
+  mv /etc/apt/sources.list.d/nexus-player-linux.list.bootstrap /etc/apt/sources.list.d/nexus-player-linux.list
+  apt-get update
+fi
 
 if ls /root/local-debs/*.deb >/dev/null 2>&1; then
   apt-get install -y --no-install-recommends /root/local-debs/*.deb
 else
   apt-get install -y --no-install-recommends fugu-support
 fi
+
+# Remove temporary first-boot BusyBox shims now that full Ubuntu packages are installed
+rm -f /usr/local/sbin/ip /usr/local/sbin/ping /usr/local/sbin/ifconfig \
+      /usr/local/sbin/route /usr/local/sbin/udhcpc /usr/local/sbin/ntpd \
+      /usr/local/sbin/hwclock /usr/local/sbin/wget /usr/local/bin/busybox
 
 echo "=== [3/4] Configuring user (fugu/fugu), ZRAM, USB gadget, cpufreq, and bootguard ==="
 echo "fugu" > /etc/hostname
@@ -357,12 +404,19 @@ adb push "$TMPDIR/fugu-finish-install" /mnt/ubuntu/usr/local/sbin/fugu-finish-in
 adb shell 'chmod 0755 /mnt/ubuntu/sbin/init /mnt/ubuntu/usr/local/sbin/fugu-finish-install'
 
 echo "=== [5/5] Flashing standalone U-Boot boot image to /dev/block/mmcblk0p1 ==="
-adb shell '
+OUT5="$(adb shell '
 set -e
 dd if=/tmp/fugu-uboot-standalone.img of=/dev/block/mmcblk0p1 bs=4096 conv=fsync
+sync
 umount /mnt/ubuntu
 sync
-'
+echo FUGU_PREP_STEP5_OK
+')"
+printf "%s\n" "$OUT5"
+if ! printf "%s\n" "$OUT5" | grep -q "FUGU_PREP_STEP5_OK"; then
+  echo "ERROR: Failed to flash boot image or cleanly unmount /mnt/ubuntu!" >&2
+  exit 1
+fi
 echo ""
 echo "eMMC preparation complete! Rebooting into first-boot setup shell..."
 adb reboot

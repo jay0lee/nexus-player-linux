@@ -15,26 +15,22 @@ BRCM_DIR="${BRCM_DIR:-$ROOT_DIR/brcm-firmware}"
 
 mkdir -p "$WORK"
 
-# Locate or fetch Ubuntu's official amd64 busybox-static binary
+# Locate or fetch Ubuntu's baseline amd64 (non-amd64v3) busybox-static binary
 if [ ! -x "$WORK/busybox" ]; then
-  if [ "$(uname -s)-$(uname -m)" = "Linux-x86_64" ] && [ -x /bin/busybox ] && ! ldd /bin/busybox >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1 && command -v dpkg-deb >/dev/null 2>&1; then
+    echo "Fetching baseline amd64 busybox-static via apt-get (disabling amd64v3 variants)..."
+    TMP_DEB="$(mktemp -d)"
+    (cd "$TMP_DEB" && apt-get -o APT::Architecture-Variants="" download busybox-static:amd64)
+    dpkg-deb -x "$TMP_DEB"/busybox-static*.deb "$TMP_DEB/out"
+    cp "$TMP_DEB/out/usr/bin/busybox" "$WORK/busybox" 2>/dev/null || cp "$TMP_DEB/out/bin/busybox" "$WORK/busybox"
+    chmod 0755 "$WORK/busybox"
+    rm -rf "$TMP_DEB"
+  elif [ "$(uname -s)-$(uname -m)" = "Linux-x86_64" ] && [ -x /bin/busybox ] && ! ldd /bin/busybox >/dev/null 2>&1; then
     cp /bin/busybox "$WORK/busybox"
     chmod 0755 "$WORK/busybox"
   else
-    echo "Fetching official Ubuntu amd64 busybox-static package..."
-    TMP_DEB="$(mktemp -d)"
-    UBU_POOL="http://archive.ubuntu.com/ubuntu/pool/main/b/busybox"
-    DEB_NAME="$(curl -fsSL "$UBU_POOL/" | sed -n 's/.*href="\(busybox-static_[^"]*_amd64\.deb\)".*/\1/p' | sort -V | tail -n 1)"
-    if [ -z "$DEB_NAME" ]; then
-      echo "ERROR: Could not locate busybox-static_amd64.deb in Ubuntu archive" >&2
-      rm -rf "$TMP_DEB"
-      exit 1
-    fi
-    curl -fsSL "$UBU_POOL/$DEB_NAME" -o "$TMP_DEB/busybox-static.deb"
-    (cd "$TMP_DEB" && ar x busybox-static.deb && tar -xf data.tar.*)
-    cp "$TMP_DEB"/bin/busybox "$WORK/busybox" 2>/dev/null || cp "$TMP_DEB"/usr/bin/busybox "$WORK/busybox"
-    chmod 0755 "$WORK/busybox"
-    rm -rf "$TMP_DEB"
+    echo "ERROR: Run on Ubuntu/Debian (with apt-get) or place a baseline x86-64 static busybox at $WORK/busybox" >&2
+    exit 1
   fi
 fi
 

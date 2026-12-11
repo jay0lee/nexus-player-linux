@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: 'Release tag to publish & update APT repo (leave empty for CI dry-run)'
+        description: 'Release tag to publish (e.g. v2.2.0), "auto" to auto-version & publish, or empty for CI dry-run'
         required: false
         default: ''
 
@@ -19,24 +19,25 @@ permissions:
 
 env:
   UBOOT_TAG: v2027.01-rc4
-  SUPPORT_VER: 2.1.1-1
-  PKG_REV: '4'
 
 jobs:
   check-kernel:
-    name: Check Latest Ubuntu 26.04 Kernel Version
+    name: Check Latest Ubuntu 26.04 Kernel & Compute Versions
     runs-on: ubuntu-26.04
     outputs:
       should_build: ${{ steps.check.outputs.should_build }}
       ubuntu_kver: ${{ steps.check.outputs.ubuntu_kver }}
       abi: ${{ steps.check.outputs.abi }}
+      pkg_rev: ${{ steps.check.outputs.pkg_rev }}
+      support_ver: ${{ steps.check.outputs.support_ver }}
+      src_hash: ${{ steps.check.outputs.src_hash }}
       release_tag: ${{ steps.check.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 1
 
-      - name: Compare Ubuntu linux-source-7.0.0 against published APT repo
+      - name: Compare Ubuntu linux-source-7.0.0 & repo sources against published APT repo
         id: check
         run: |
           sudo apt-get update
@@ -48,33 +49,107 @@ jobs:
           # Extract ABI number from e.g. 7.0.0-48.48 -> 48
           ABI="$(echo "$UBUNTU_KVER" | sed -E 's/^[0-9]+\.[0-9]+\.[0-9]+-([0-9]+).*/\1/')"
 
+          # Hash only buildable source trees so docs/README edits do not trigger rebuilds
+          SRC_HASH="$(git rev-parse \
+            HEAD:kernel HEAD:open-rogue-fw HEAD:u-boot \
+            HEAD:scripts/package_fugu_debs.sh \
+            HEAD:scripts/build_ubuntu_initrd.sh \
+            HEAD:scripts/mkbootimg_fugu.py | sha256sum | awk '{print $1}')"
+
           LAST_KVER=""
+          LAST_SRC_HASH=""
+          LAST_SUPPORT_VER="2.1.1-1"
+          LAST_KPKG_VER=""
           if git fetch --depth=1 origin gh-pages 2>/dev/null; then
             LAST_KVER="$(git show FETCH_HEAD:apt/latest-ubuntu-kver.txt 2>/dev/null | tr -d '[:space:]' || true)"
+            LAST_SRC_HASH="$(git show FETCH_HEAD:apt/latest-src-hash.txt 2>/dev/null | tr -d '[:space:]' || true)"
+            PKGS_TXT="$(git show FETCH_HEAD:apt/dists/resolute/main/binary-amd64/Packages 2>/dev/null || true)"
+            if [[ -n "$PKGS_TXT" ]]; then
+              PARSED_SUP="$(printf '%s\n' "$PKGS_TXT" | awk '$1=="Package:"{p=$2} $1=="Version:" && p=="fugu-support"{print $2}' | sort -V | tail -n 1)"
+              PARSED_KPKG="$(printf '%s\n' "$PKGS_TXT" | awk '$1=="Package:"{p=$2} $1=="Version:" && p=="linux-image-fugu"{print $2}' | sort -V | tail -n 1)"
+              [[ -n "$PARSED_SUP" ]] && LAST_SUPPORT_VER="$PARSED_SUP"
+              [[ -n "$PARSED_KPKG" ]] && LAST_KPKG_VER="$PARSED_KPKG"
+            fi
           fi
+
+          # Auto-compute PKG_REV: reset to 1 on new Ubuntu kernel, increment on same Ubuntu kernel
+          if [[ "$UBUNTU_KVER" == "$LAST_KVER" && "$LAST_KPKG_VER" =~ \+fugu([0-9]+)$ ]]; then
+            PKG_REV="$(( ${BASH_REMATCH[1]} + 1 ))"
+          else
+            PKG_REV="1"
+          fi
+
+          # Helper: bump Debian revision suffix (e.g. 2.1.1-1 -> 2.1.1-2)
+          bump_deb_rev() {
+            local v="$1"
+            if [[ "$v" =~ ^(.+)-([0-9]+)$ ]]; then
+              echo "${BASH_REMATCH[1]}-$(( ${BASH_REMATCH[2]} + 1 ))"
+            else
+              echo "${v}-2"
+            fi
+          }
+
           echo "Ubuntu candidate linux-source-7.0.0: ${UBUNTU_KVER} (ABI=${ABI})"
-          echo "Last published APT kernel version:   ${LAST_KVER:-<none>}"
+          echo "Last published APT kernel version:   ${LAST_KVER:-<none>} (${LAST_KPKG_VER:-<none>})"
+          echo "Last published support version:      ${LAST_SUPPORT_VER}"
+          echo "Current buildable source hash:       ${SRC_HASH}"
+          echo "Last published source hash:          ${LAST_SRC_HASH:-<none>}"
 
           SHOULD_BUILD="true"
           REL_TAG=""
+          SUPPORT_VER="${LAST_SUPPORT_VER}"
+          SAFE_VER="$(echo "$UBUNTU_KVER" | tr '~+' '--')"
 
           if [[ "${GITHUB_EVENT_NAME}" == "push" && "${GITHUB_REF}" == refs/tags/v* ]]; then
             REL_TAG="${GITHUB_REF_NAME}"
-          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
-            REL_TAG="${{ inputs.publish_release }}"
-          elif [[ "${GITHUB_EVENT_NAME}" == "schedule" ]]; then
-            if [[ "$UBUNTU_KVER" == "$LAST_KVER" ]]; then
-              echo "Ubuntu kernel ${UBUNTU_KVER} is already published in the APT repo; skipping weekly build."
-              SHOULD_BUILD="false"
+            CAND_SUP="${REL_TAG#v}-1"
+            if dpkg --compare-versions "$CAND_SUP" gt "$LAST_SUPPORT_VER"; then
+              SUPPORT_VER="$CAND_SUP"
             else
-              SAFE_VER="$(echo "$UBUNTU_KVER" | tr '~+' '--')"
+              SUPPORT_VER="$(bump_deb_rev "$LAST_SUPPORT_VER")"
+            fi
+          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            INPUT_REL="${{ inputs.publish_release }}"
+            if [[ "$INPUT_REL" == "auto" ]]; then
+              if [[ -n "$LAST_SRC_HASH" && "$SRC_HASH" != "$LAST_SRC_HASH" ]] || [[ "$UBUNTU_KVER" == "$LAST_KVER" ]]; then
+                SUPPORT_VER="$(bump_deb_rev "$LAST_SUPPORT_VER")"
+                REL_TAG="v${SUPPORT_VER}-ubuntu-${SAFE_VER}"
+              else
+                REL_TAG="v${SUPPORT_VER%-*}-ubuntu-${SAFE_VER}"
+              fi
+            elif [[ -n "$INPUT_REL" ]]; then
+              REL_TAG="$INPUT_REL"
+              CAND_SUP="${REL_TAG#v}-1"
+              if dpkg --compare-versions "$CAND_SUP" gt "$LAST_SUPPORT_VER"; then
+                SUPPORT_VER="$CAND_SUP"
+              else
+                SUPPORT_VER="$(bump_deb_rev "$LAST_SUPPORT_VER")"
+              fi
+            fi
+          elif [[ "${GITHUB_EVENT_NAME}" == "schedule" ]]; then
+            KVER_CHANGED="false"
+            SRC_CHANGED="false"
+            [[ "$UBUNTU_KVER" != "$LAST_KVER" ]] && KVER_CHANGED="true"
+            [[ -n "$LAST_SRC_HASH" && "$SRC_HASH" != "$LAST_SRC_HASH" ]] && SRC_CHANGED="true"
+
+            if [[ "$KVER_CHANGED" == "false" && "$SRC_CHANGED" == "false" ]]; then
+              echo "Ubuntu kernel (${UBUNTU_KVER}) and repo sources are already published; skipping weekly build."
+              SHOULD_BUILD="false"
+            elif [[ "$SRC_CHANGED" == "true" ]]; then
+              SUPPORT_VER="$(bump_deb_rev "$LAST_SUPPORT_VER")"
+              REL_TAG="v${SUPPORT_VER}-ubuntu-${SAFE_VER}"
+            else
               REL_TAG="v${SUPPORT_VER%-*}-ubuntu-${SAFE_VER}"
             fi
           fi
 
+          echo "Resolved -> should_build=${SHOULD_BUILD} pkg_rev=${PKG_REV} support_ver=${SUPPORT_VER} release_tag=${REL_TAG:-<dry-run>}"
           echo "should_build=${SHOULD_BUILD}" >> "$GITHUB_OUTPUT"
           echo "ubuntu_kver=${UBUNTU_KVER}" >> "$GITHUB_OUTPUT"
           echo "abi=${ABI}" >> "$GITHUB_OUTPUT"
+          echo "pkg_rev=${PKG_REV}" >> "$GITHUB_OUTPUT"
+          echo "support_ver=${SUPPORT_VER}" >> "$GITHUB_OUTPUT"
+          echo "src_hash=${SRC_HASH}" >> "$GITHUB_OUTPUT"
           echo "release_tag=${REL_TAG}" >> "$GITHUB_OUTPUT"
 
   build-uboot:
@@ -236,6 +311,8 @@ jobs:
     env:
       UBUNTU_KVER: ${{ needs.check-kernel.outputs.ubuntu_kver }}
       ABI: ${{ needs.check-kernel.outputs.abi }}
+      PKG_REV: ${{ needs.check-kernel.outputs.pkg_rev }}
+      SUPPORT_VER: ${{ needs.check-kernel.outputs.support_ver }}
     steps:
       - uses: actions/checkout@v7
 
@@ -336,6 +413,9 @@ jobs:
       attestations: write
     env:
       UBUNTU_KVER: ${{ needs.check-kernel.outputs.ubuntu_kver }}
+      PKG_REV: ${{ needs.check-kernel.outputs.pkg_rev }}
+      SUPPORT_VER: ${{ needs.check-kernel.outputs.support_ver }}
+      SRC_HASH: ${{ needs.check-kernel.outputs.src_hash }}
       REL_TAG: ${{ needs.check-kernel.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v7
@@ -455,6 +535,7 @@ jobs:
           PAGES_DIR="$PAGES_WORK" \
           DEBS_DIR="$GITHUB_WORKSPACE/release-dist" \
           UBUNTU_KVER="$UBUNTU_KVER" \
+          SRC_HASH="$SRC_HASH" \
             ./scripts/update_apt_repo.sh
 
           cd "$PAGES_WORK"

@@ -17,8 +17,15 @@ mkdir -p "$POOL_DIR" "$BIN_DIR"
 touch "$PAGES_DIR/.nojekyll"
 cp -f "$ROOT_DIR/apt/fugu-archive-keyring.gpg" "$APT_ROOT/fugu-archive-keyring.gpg"
 
-# Copy newly built .debs into pool/main/
-cp -f "$DEBS_DIR"/*.deb "$POOL_DIR/"
+# Copy newly built .debs into pool/main/ (do not overwrite unchanged fugu-support/xorg .debs)
+for deb in "$DEBS_DIR"/*.deb; do
+  base="$(basename "$deb")"
+  if [[ "$base" == fugu-support_* || "$base" == xserver-xorg-video-fugu_* ]] && [ -f "$POOL_DIR/$base" ]; then
+    echo "Keeping existing $base (version unchanged)"
+    continue
+  fi
+  cp -f "$deb" "$POOL_DIR/$base"
+done
 
 # Keep only the most recent KEEP_KERNELS versioned kernel packages to keep gh-pages slim
 mapfile -t OLD_KDEBS < <(
@@ -75,6 +82,9 @@ EOF
 )
 
 printf "%s\n" "$UBUNTU_KVER" > "$APT_ROOT/latest-ubuntu-kver.txt"
+if [ -n "${SRC_HASH:-}" ]; then
+  printf "%s\n" "$SRC_HASH" > "$APT_ROOT/latest-src-hash.txt"
+fi
 
 echo "=== APT Repository Updated (Ubuntu kernel: ${UBUNTU_KVER}) ==="
 ls -lh "$POOL_DIR" "$APT_ROOT/dists/resolute"

@@ -1,0 +1,38 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Architectures: amd64
+Codename: resolute
+Components: main
+Date: Fri, 11 Dec 2026 14:51:51 +0000
+Description: Ubuntu 26.04 LTS packages for ASUS/Google Nexus Player (fugu)
+Label: Nexus Player Linux
+Origin: Nexus Player Linux
+Suite: resolute
+MD5Sum:
+ 761d93089b3cec44c52a5ed8df92dddc              239 Release
+ feca032530b84f84b8088b373965b13a             3579 main/binary-amd64/Packages
+ f5eb6b7e7b58b4b84c128775af084ebc             1567 main/binary-amd64/Packages.gz
+ c8ed636b19599f570d27c1f6766a9268              107 main/binary-amd64/Release
+SHA1:
+ cabe2db251a18806afd035082103ff4b3965ece2              239 Release
+ 011dc9af51cf179a6487cb54f9198c126ea9387a             3579 main/binary-amd64/Packages
+ 2b35f6e691fe481b2ff146cbb5761cec05c4efed             1567 main/binary-amd64/Packages.gz
+ 102d0d5dacc2b58a0d1746cd758eb45a5509f1e4              107 main/binary-amd64/Release
+SHA256:
+ fe6e3195d4f9e6360a746a17e74366512ba5622b4b554cb7c6374516a08bd2b5              239 Release
+ cbad82e40651b536486d5a7e3e2bf643870dd3810019653d8d18a10f14daa7f8             3579 main/binary-amd64/Packages
+ 00347fc53b8225230693a65fe6c52d744244e811d31eb57465eaea186b53fad0             1567 main/binary-amd64/Packages.gz
+ d016581028ff10c6d71a289007a5aa1cae2ba37bac859f1aa53a974ee38fc68c              107 main/binary-amd64/Release
+SHA512:
+ 5c670f6b7dcb07704b47b861cffebfe4cfcdc6f4492c9b3b087b9c623cecd35611412bf4e2a59fa7301bb424249cd64014d5d9c5989393a93cac34444591e607              239 Release
+ c372ce1dd82f7806cfb29476180722550213481f27c89d5a7d90eb0cbabf9817a62ed39299bb2c54851766624a431b6c5b695155d933c8127d55969f9cec4e84             3579 main/binary-amd64/Packages
+ 7d94a1a8441aa732518bdaa44088cb3c0db0e4846d51af693db52769e151a697bd90251a043bfb768b0a1fc401fe9fd0c196ff954bcc7139b1253f3d454af848             1567 main/binary-amd64/Packages.gz
+ 5e33c6b5d150ce99865f6405a963ea4239a62bf6902325e7fac354ffdcaf15162eb815f14cbb68fc96f5190f6c5c4462b9535078ead65a6bf509e585ef8a0a78              107 main/binary-amd64/Release
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYKAB0WIQSwL6AxFuFvOwjMtLKFW9q6oTO0qQUCaxwOBwAKCRCFW9q6oTO0
+qexcAQCFoD1yTktan5Mjk4bjtAo46wCSbG5g4mQvLx4FvOSx6AD/bJ/LI/CL2+IV
+wjB+74fGKsaIMm9azUWiGk53/hNp7Qk=
+=5EAw
+-----END PGP SIGNATURE-----

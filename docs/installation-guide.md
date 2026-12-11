@@ -67,7 +67,7 @@ Pick **Option A** (fastest, no compiler needed) **or** **Option B** (compile eve
 
 ### Option A: Download Prebuilt Open-Source Binaries *(Recommended — ~1 minute)*
 
-Download the verified 100% open-source release assets from **[GitHub Releases (`v1.1.0`)](https://github.com/jay0lee/nexus-player-linux/releases/tag/v1.1.0)**:
+Download the verified 100% open-source, GitHub Actions-built release assets from **[GitHub Releases (`v1.1.0`)](https://github.com/jay0lee/nexus-player-linux/releases/tag/v1.1.0)**:
 ```bash
 mkdir -p dist
 BASE="https://github.com/jay0lee/nexus-player-linux/releases/download/v1.1.0"
@@ -78,6 +78,8 @@ for f in fugu-uboot-standalone-oss.img initrd-ubuntu-fugu-oss.cpio.gz \
 done
 (cd dist && grep -E "standalone-oss|initrd-ubuntu|vmlinuz|linux-image|fugu-graphics-audio" SHA256SUMS.txt | sha256sum -c -)
 ```
+*(Optional — verify cryptographic SLSA build provenance directly with GitHub CLI: `gh attestation verify dist/fugu-graphics-audio_1.2.0_amd64.deb --repo jay0lee/nexus-player-linux`, or any other downloaded file in `dist/`.)*
+
 Proceed straight to **Step 4**.
 
 <details>

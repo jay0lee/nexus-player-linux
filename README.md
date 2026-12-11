@@ -44,7 +44,7 @@ Full step-by-step instructions (including backing up your stock Android partitio
 
 You can install in one of two ways:
 
-1. **Quick Install (Prebuilt Binaries):** Download the open-source boot images, kernel `.deb`, and initrd from **[GitHub Releases](https://github.com/jay0lee/nexus-player-linux/releases/latest)** — no cross-compiling required. Everything works out of the box over Micro-USB and HDMI; if you want Wi-Fi and Bluetooth, follow the guide to extract the proprietary Broadcom firmware from your own Nexus Player backup.
+1. **Quick Install (Prebuilt, GitHub-Attested Binaries):** Download the open-source boot images, kernel `.deb`, and graphics/audio `.deb` from **[GitHub Releases](https://github.com/jay0lee/nexus-player-linux/releases/latest)** — no cross-compiling required. Every release binary is compiled directly from this repository in [GitHub Actions](.github/workflows/release.yml) and cryptographically signed with **GitHub SLSA Build Provenance Attestations** (verifiable via `gh attestation verify <file> --repo jay0lee/nexus-player-linux`). Everything works out of the box over Micro-USB and HDMI; if you want Wi-Fi and Bluetooth, follow the guide to extract the proprietary Broadcom firmware from your own Nexus Player backup.
 2. **Build from Source:** Use the patches and helper scripts in `u-boot/`, `kernel/`, `open-rogue-fw/`, and `scripts/` to compile everything yourself.
 
 Once installed, you can switch between console, X11, and Wayland anytime with `fugu-gui`:

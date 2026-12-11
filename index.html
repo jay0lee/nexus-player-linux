@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Nexus Player Linux — Ubuntu 26.04 APT Repository</title></head>
+<body>
+<h1>Nexus Player (fugu) Ubuntu 26.04 LTS APT Repository</h1>
+<pre>
+curl -fsSL https://jay0lee.github.io/nexus-player-linux/apt/fugu-archive-keyring.gpg \
+  | sudo tee /usr/share/keyrings/fugu-archive-keyring.gpg &gt;/dev/null
+echo "deb [arch=amd64 signed-by=/usr/share/keyrings/fugu-archive-keyring.gpg] https://jay0lee.github.io/nexus-player-linux/apt resolute main" \
+  | sudo tee /etc/apt/sources.list.d/nexus-player-linux.list
+sudo apt update &amp;&amp; sudo apt install fugu-support
+</pre>
+<p><a href="https://github.com/jay0lee/nexus-player-linux">GitHub Repository</a></p>
+</body>
+</html>

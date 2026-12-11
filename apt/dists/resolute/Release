@@ -1,28 +1,28 @@
 Architectures: amd64
 Codename: resolute
 Components: main
-Date: Fri, 11 Dec 2026 18:00:14 +0000
+Date: Fri, 11 Dec 2026 18:26:50 +0000
 Description: Ubuntu 26.04 LTS packages for ASUS/Google Nexus Player (fugu)
 Label: Nexus Player Linux
 Origin: Nexus Player Linux
 Suite: resolute
 MD5Sum:
- 38bf733476f60bf6627c4f9d2f1ebb0f              239 Release
- 5df3b5edd416ff2fa6c08be54fe575ae             5876 main/binary-amd64/Packages
- 2d04154b6eead37cf000049b7de43ef3             1890 main/binary-amd64/Packages.gz
+ baad47a894cf10b669cb72bcf1930882              239 Release
+ bf2ace73f64949c26c26aba74315f3fa             5876 main/binary-amd64/Packages
+ 083365214e610c69b1734c6d8ea4a17e             1890 main/binary-amd64/Packages.gz
  c8ed636b19599f570d27c1f6766a9268              107 main/binary-amd64/Release
 SHA1:
- e4ea548fb413163978e87d6626f3db843db62051              239 Release
- ed5e94272be8b6360c753bdce9e3000e9a34771d             5876 main/binary-amd64/Packages
- 73863cfd43649155dc4516b3f7890cb7251cf1ec             1890 main/binary-amd64/Packages.gz
+ 251d982db20114ea53a646f8cb04c2c43a036dc4              239 Release
+ e3c9889b7e8a5c0c1f2e181475c3796038e4ea00             5876 main/binary-amd64/Packages
+ c709486adc8028d26b058217cdde3d03fe0c51f6             1890 main/binary-amd64/Packages.gz
  102d0d5dacc2b58a0d1746cd758eb45a5509f1e4              107 main/binary-amd64/Release
 SHA256:
- 01728a878b154c968a9d13e1adb35839b1e9077e798fcf5dcfcf82b30a8f3737              239 Release
- 453416965c8a600dd4645a46e513fb0b3a220e03ba658ab8e70e130119dadfab             5876 main/binary-amd64/Packages
- 4537e7738a2a2c2c857cf24e050f55016a52ca0fd18e6fefe184023063f3c375             1890 main/binary-amd64/Packages.gz
+ f3aca9527ee6921c0380b461054c59817de1f102b681c038fe77bb9f121eff7c              239 Release
+ e564e325e80d76adc932546f9fa84ff5b72366fd7ae9383decb2ba47e05d922b             5876 main/binary-amd64/Packages
+ 7f80e2003bda4a3025399529f01b89fbe1a8070a039a2d0c42185ac57e53592b             1890 main/binary-amd64/Packages.gz
  d016581028ff10c6d71a289007a5aa1cae2ba37bac859f1aa53a974ee38fc68c              107 main/binary-amd64/Release
 SHA512:
- 260411eeea4f5124014083e6c98b20d68070493d2c7d7e49c019ea765c8a1b4ec0c3382547bc0bcc0accc1a8e3e3372e27101a2d75985efd6becc03f7305b9b2              239 Release
- b75f2fd56120aa3a9d37f33b68dacdcb96044ba1273b56a89983d3bbf2a6ad2e2acb5c420e9269a91fb8558be6bbf4d1cd262dd323893de0b67130aa409223d6             5876 main/binary-amd64/Packages
- 21633b98653ddc787c7d3e296ee6f35c12f93338daf049fbac1ed59ffd1d5b6945f983041ce89aa4393e69d6de998a127f61023529e2dedd4f3dbcf0694a4514             1890 main/binary-amd64/Packages.gz
+ a4d2c778f58a093262ff8636b0591c84a353272a59ec460411077850e361e005640f4248499796266471d73d3fbd6371f219e0f0079b6948977fc01d315cb506              239 Release
+ 7b09612aeca7cc2ecb3e84d0d7aab33243c58c0e24c27da778a9cae10853d802a1c4681483954356e6812cfd4449aebfd1ae93f9c4ccc3812ae042ff2c28a914             5876 main/binary-amd64/Packages
+ 46a9347690d2b9045c47089ce73b4db6ef5dfdf156adf1acf8411e2b2b960064060439c434ed9dc76a5858e4b50a59c46bad404fd816fc36b8363bfa8d9fb6a2             1890 main/binary-amd64/Packages.gz
  5e33c6b5d150ce99865f6405a963ea4239a62bf6902325e7fac354ffdcaf15162eb815f14cbb68fc96f5190f6c5c4462b9535078ead65a6bf509e585ef8a0a78              107 main/binary-amd64/Release

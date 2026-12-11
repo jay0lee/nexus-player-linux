@@ -1,6 +1,6 @@
 # Installation Guide: Nexus Player → Ubuntu 26.04 LTS Desktop & Server
 
-Follow these **6 linear steps in order** — there is no jumping around. In **Step 3**, simply pick **either** prebuilt binaries (no compiler needed, ~1 minute) **or** compiling from source; every other step is identical.
+Follow these **linear steps in order** — there is no jumping around. In **Step 3**, simply pick **either** prebuilt binaries (no compiler needed, ~30 seconds) **or** compiling from source; after **Step 6**, you have a clean base Ubuntu 26.04 LTS system and can optionally pick a lightweight desktop in **Step 7** (`Labwc`, `Lubuntu/LXQt`, or `Xubuntu/XFCE`).
 
 ---
 
@@ -213,24 +213,115 @@ EOF
 sudo chmod 600 /etc/wpa_supplicant/wpa_supplicant-nl80211-wlan0.conf
 sudo systemctl enable --now wpa_supplicant-nl80211@wlan0.service
 ```
-Change your default password (`passwd`), and you're done — you now have a standalone Ubuntu 26.04 LTS `x86_64` system with 1080p@60Hz HDMI output and ALSA HDMI audio!
+Change your default password (`passwd`), and your base Ubuntu 26.04 LTS `x86_64` install is complete! If you are running the Nexus Player as a headless home server, you can stop right here — or continue to **Step 7** for a lightweight HDMI desktop.
 
-### Optional: Launch a Wayland or X11 Desktop & Test HDMI Audio
+*(Optional hardware verification: `fugu-support` includes test demos to confirm 1080p@60Hz KMS, PowerVR `G6430` 2D acceleration, and HDMI audio before installing a full desktop — run `speaker-test -D default -c 2 -t wav -l 1` for audio, or `sudo fugu-gui wayland-demo` followed by `sudo fugu-gui stop` for the 60 FPS graphics showcase.)*
 
-Since `fugu-support` was installed in Step 5, the PowerVR `G6430` KMS/2D driver (`fugu_rgx_drm`) and HDMI audio (`FuguHDMI`) are already active. Install your preferred desktop packages and launch with `fugu-gui`:
+---
+
+## Step 7 (Optional): Install a Lightweight Desktop Environment
+
+> [!IMPORTANT]
+> **Avoid standard `ubuntu-desktop` (GNOME) and Snap browsers (`firefox` / `chromium`):**
+> The Nexus Player has `1 GiB` of RAM (`+ 512 MiB` ZRAM), `~5.8 GiB` of usable eMMC root storage, and 2D hardware acceleration (no 3D OpenGL/Vulkan). Standard GNOME and Snap packages will exhaust RAM and disk space. Instead, use `--no-install-recommends` with **Labwc**, **LXQt (Lubuntu)**, or **XFCE (Xubuntu)** below, paired with native `.deb` browsers.
+
+### Option A: Labwc Wayland Desktop + Lightweight Browser *(Recommended — `~140 MiB` Idle RAM)*
+
+`labwc` is a fast, Openbox-style stacking Wayland compositor that renders directly into zero-copy `1080p@60Hz` KMS scanout buffers (`WLR_RENDERER=pixman`) using the hardware `64x64` cursor plane, paired with `waybar` (top panel), `fuzzel` (app launcher), `foot` (terminal), `pcmanfm` (file manager), and lightweight native `.deb` browsers (`netsurf-gtk` and `luakit`):
 
 ```bash
-# Test HDMI audio over your TV/monitor speakers
-speaker-test -D default -c 2 -t wav -l 1
-
-# Native Wayland desktop (recommended)
-sudo apt install -y --no-install-recommends labwc foot xwayland x11-apps fonts-dejavu-core
-sudo fugu-gui wayland       # or: sudo fugu-gui wayland-demo
-
-# Hardware-accelerated X11 desktop
-sudo apt install -y --no-install-recommends xserver-xorg-core xinit openbox xterm x11-apps
-sudo fugu-gui start         # or: sudo fugu-gui demo
+sudo apt update
+sudo apt install -y --no-install-recommends \
+  libpam-systemd seatd greetd tuigreet \
+  labwc waybar fuzzel swaybg foot pcmanfm \
+  netsurf-gtk luakit \
+  fonts-dejavu-core fonts-liberation2 adwaita-icon-theme
+sudo usermod -aG video,render,input,audio,_seatd "$USER"
 ```
+
+Create a clean default desktop configuration (`~/.config/labwc/`) with a top status bar, keyboard launcher (`Super` or `Alt+Space`), and a full right-click desktop menu (usable with just a USB/Bluetooth mouse):
+
+```bash
+mkdir -p ~/.config/labwc
+
+cat > ~/.config/labwc/environment << 'EOF'
+WLR_RENDERER=pixman
+XDG_CURRENT_DESKTOP=wlroots
+QT_QPA_PLATFORM=wayland
+WEBKIT_DISABLE_COMPOSITING_MODE=1
+EOF
+
+cat > ~/.config/labwc/autostart << 'EOF'
+swaybg -c '#0f172a' >/dev/null 2>&1 &
+waybar >/dev/null 2>&1 &
+EOF
+chmod +x ~/.config/labwc/autostart
+
+cat > ~/.config/labwc/menu.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_menu>
+  <menu id="root-menu" label="Nexus Player">
+    <item label="App Launcher (Fuzzel)"><action name="Execute" command="fuzzel" /></item>
+    <item label="Web Browser (NetSurf — Ultra Light)"><action name="Execute" command="netsurf-gtk" /></item>
+    <item label="Web Browser (Luakit — HTML5/JS)"><action name="Execute" command="luakit" /></item>
+    <item label="Terminal (Foot)"><action name="Execute" command="foot" /></item>
+    <item label="File Manager (PCManFM)"><action name="Execute" command="pcmanfm" /></item>
+    <separator />
+    <item label="Reconfigure Labwc"><action name="Reconfigure" /></item>
+    <item label="Log Out"><action name="Exit" /></item>
+  </menu>
+</openbox_menu>
+EOF
+```
+
+Enable `greetd` to start on HDMI at boot (shows a lightweight login prompt on `tty1`, or replace `tuigreet ...` with `command = "labwc"` and `user = "fugu"` if you want automatic TV boot-to-desktop without a keyboard):
+
+```bash
+sudo tee /etc/greetd/config.toml > /dev/null << 'EOF'
+[terminal]
+vt = 1
+
+[default_session]
+command = "tuigreet --time --remember --cmd labwc"
+user = "_greetd"
+EOF
+sudo systemctl enable --now greetd
+```
+
+### Option B: Minimal Lubuntu / LXQt Desktop (`X11` — `~240 MiB` Idle RAM)
+
+Installs a minimal LXQt desktop on Xorg (avoiding the `4+ GiB` full `lubuntu-desktop` metapackage), automatically using our hardware-accelerated `xserver-xorg-video-fugu` PowerVR `G6430` 2D EXA driver:
+
+```bash
+sudo apt update
+sudo apt install -y --no-install-recommends \
+  libpam-systemd xserver-xorg-core xserver-xorg-input-libinput xinit x11-xserver-utils \
+  lightdm lightdm-gtk-greeter \
+  lxqt-core openbox qterminal pcmanfm-qt featherpad \
+  netsurf-gtk luakit fonts-dejavu-core fonts-liberation2 adwaita-icon-theme
+sudo systemctl enable --now lightdm
+```
+
+### Option C: Minimal Xubuntu / XFCE Desktop (`X11` — `~270 MiB` Idle RAM)
+
+Installs a classic XFCE desktop on Xorg (avoiding the `4+ GiB` full `xubuntu-desktop` metapackage), accelerated by `xserver-xorg-video-fugu`:
+
+```bash
+sudo apt update
+sudo apt install -y --no-install-recommends \
+  libpam-systemd xserver-xorg-core xserver-xorg-input-libinput xinit x11-xserver-utils \
+  lightdm lightdm-gtk-greeter \
+  xfce4 xfce4-terminal thunar mousepad \
+  netsurf-gtk luakit fonts-dejavu-core fonts-liberation2 adwaita-icon-theme
+sudo systemctl enable --now lightdm
+```
+*(Tip for XFCE: in **Settings → Window Manager Tweaks → Compositor**, uncheck **Enable display compositing** for the snappiest hardware 2D window movement.)*
+
+### Choosing a Native `.deb` Browser on `1 GiB` RAM
+
+- **`netsurf-gtk`** *(included above, `~35 MiB` RAM)*: Instant launch and ultra-low memory usage; great for documentation, news, Wikipedia, and local LAN dashboards.
+- **`luakit`** *(included above, `~120–220 MiB` RAM)*: Lightweight WebKitGTK browser with modern HTML5/JavaScript support (set `WEBKIT_DISABLE_COMPOSITING_MODE=1` as shown above).
+- **`falkon`** *(`sudo apt install --no-install-recommends falkon`, `~280–400 MiB` RAM)*: Full Chromium/QtWebEngine `.deb` browser (no Snap) when full web-app compatibility is needed — stick to 1–2 open tabs at a time (`--disable-gpu`).
 
 ### Upgrading an Existing `v1.x` Installation to the APT Repository
 

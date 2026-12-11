@@ -12,7 +12,7 @@ flowchart TD
     D --> E{"Check boot_emmc_first & FUGUTRY1 DRAM bootguard"}
     E -->|"Normal cold boot (eMMC primary)"| F["ext4load mmc 0:b /boot/vmlinuz & /boot/initrd.img"]
     E -->|"RAM rescue OR FUGUTRY1 fallback"| G["zboot embedded known-good bzImage + initrd from boot.img"]
-    F --> H["Linux 6.18.67-fugu (zboot 64-bit)"]
+    F --> H["Linux 7.0-fugu (zboot 64-bit)"]
     G --> H
     H --> I["initrd: e2fsck -p /dev/mmcblk0p11 + switch_root"]
     I --> J["Ubuntu 26.04 LTS (systemd) on /dev/mmcblk0p11"]

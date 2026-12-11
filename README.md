@@ -11,7 +11,7 @@ Instead of being stuck on Android 8.0 and a 2014 Linux 3.10 kernel, this project
 ## What Works
 
 - **Ubuntu 26.04 LTS (`amd64`) + Official Ubuntu `7.0` Kernel & APT Repo:** Runs Ubuntu's official `linux-source-7.0.0` kernel (with AppArmor 4) and stays automatically updated via `sudo apt update && sudo apt upgrade` from our GPG-signed APT repository (built & SLSA-attested weekly by GitHub Actions).
-- **1080p@60Hz HDMI Desktop & Audio (Wayland & X11):** Open-source PowerVR `G6430` GPU firmware and Linux display/audio driver providing tear-free `60 Hz` HDMI output, **multi-channel 32–192 kHz ALSA HDMI audio**, a hardware mouse cursor, hardware-accelerated 2D graphics, and your choice of **Wayland** (`labwc` + `foot` + `Xwayland`) or **X11** (`Xorg` + `Openbox`).
+- **1080p@60Hz HDMI Desktop & Audio (Wayland & X11):** Open-source PowerVR `G6430` GPU firmware and Linux display/audio driver providing tear-free `60 Hz` HDMI output, **multi-channel 32–192 kHz ALSA HDMI audio**, a hardware mouse cursor, hardware-accelerated 2D graphics, and support for lightweight desktops including **Labwc (Wayland)**, **Lubuntu / LXQt (X11)**, and **Xubuntu / XFCE (X11)**.
 - **Standalone Boot & Hands-Free Reboot:** Boots straight from the internal `8 GiB` eMMC on power-on, supports unattended `sudo reboot`, and automatically falls back to recovery if a bad kernel update fails to boot.
 - **Full CPU Performance & Thermals:** Scales all 4 cores smoothly from `500 MHz` (`~37°C` idle) up to `1.833 GHz` (`~55°C` under full load) with live die temperature monitoring.
 - **Single-Cable Micro-USB Access:** Plugging a Micro-USB cable into another computer exposes both a fast USB Ethernet interface (`~40 MB/s`) for SSH and a USB serial console — handy when running without a keyboard or monitor.
@@ -28,7 +28,7 @@ Instead of being stuck on Android 8.0 and a 2014 Linux 3.10 kernel, this project
 | **Virtualization & Crypto** | Intel VT-x & AES-NI | **Working** | `/dev/kvm` and hardware AES acceleration |
 | **Internal Storage** | `8 GiB` eMMC | **Working** | `~82 MB/s` read; `~5.8 GiB` usable ext4 rootfs |
 | **RAM & Swap** | `1 GiB` LPDDR3 | **Working** | `~90 MiB` idle RAM + `512 MiB` ZRAM swap |
-| **HDMI Display & GUI** | 1080p@60Hz HDMI + PowerVR `G6430` | **Working** | Wayland (`labwc`) & X11 (`Xorg`) with 2D acceleration & HW cursor (no 3D OpenGL/Vulkan yet) |
+| **HDMI Display & GUI** | 1080p@60Hz HDMI + PowerVR `G6430` | **Working** | Wayland (`Labwc`) & X11 (`LXQt`, `XFCE`) with 2D acceleration & HW cursor (no 3D OpenGL/Vulkan yet) |
 | **Wi-Fi** | Broadcom `BCM4354` (5 GHz 802.11ac) | **Working** | Requires firmware extracted from your device's stock Android |
 | **Bluetooth 4.1** | Broadcom `BCM4354` | **Working** | Standard BlueZ stack (uses extracted Broadcom firmware) |
 | **Micro-USB Port** | USB 2.0 Device (Gadget) | **Working** | Simultaneous USB Ethernet (SSH) + USB Serial console |
@@ -47,15 +47,13 @@ You can install in one of two ways:
 1. **Quick Install (Signed APT Repo + GitHub-Attested Bootstrap):** Download the one-time open-source U-Boot/initrd bootstrap images from **[GitHub Releases](https://github.com/jay0lee/nexus-player-linux/releases/latest)** — every file is built on `ubuntu-26.04` in [GitHub Actions](.github/workflows/release.yml) and signed with **GitHub SLSA Build Provenance Attestations** (`gh attestation verify <file> --repo jay0lee/nexus-player-linux`). Once booted, all Nexus Player kernel, GPU, Xorg, and audio packages (`fugu-support`, `linux-image-fugu`, `xserver-xorg-video-fugu`) install and update automatically via standard `apt`!
 2. **Build from Source:** Use the patches and helper scripts in `u-boot/`, `kernel/`, `open-rogue-fw/`, and `scripts/` to compile everything yourself.
 
-Once installed, you can switch between console, X11, and Wayland anytime with `fugu-gui`:
+Once the base system is installed, you can keep it as a lean headless server (`~90 MiB` idle RAM) or follow **Step 7** of the [Installation Guide](docs/installation-guide.md#step-7-optional-install-a-lightweight-desktop-environment) to set up a lightweight desktop tailored for `1 GiB` RAM:
 
-```bash
-sudo fugu-gui wayland       # Launch native Wayland desktop (labwc + foot)
-sudo fugu-gui wayland-demo  # Launch 60 FPS Wayland + PowerVR 2D hardware showcase
-sudo fugu-gui start         # Launch hardware-accelerated X11 desktop (Openbox + xterm)
-sudo fugu-gui demo          # Launch 60 FPS X11 + PowerVR 2D hardware showcase
-sudo fugu-gui stop          # Stop GUI and return to the 1080p HDMI console
-```
+- **Labwc (Wayland)** + `waybar` + `fuzzel` + lightweight browser *(recommended — `~140 MiB` idle RAM)*
+- **Minimal Lubuntu / LXQt (X11)** accelerated by `xserver-xorg-video-fugu`
+- **Minimal Xubuntu / XFCE (X11)** accelerated by `xserver-xorg-video-fugu`
+
+*(The `fugu-support` package also includes `fugu-gui wayland-demo`, `fugu-gui demo`, and `fugu_2d_bench` as hardware verification showcases.)*
 
 > [!NOTE]
 > **Proprietary Wi-Fi/Bluetooth Firmware Not Included:** Broadcom `BCM4354` firmware files are proprietary and are not distributed in this repository. The [Installation Guide](docs/installation-guide.md) walks you through extracting them from your own device's stock Android backup.
@@ -71,7 +69,7 @@ If you want to dive into the technical details behind the port:
 - **[U-Boot SFI → ACPI Bridge](docs/acpi-shim.md)** — How U-Boot presents standard ACPI 6.6 tables to mainline Linux kernels (`135/135` `fwts` checks passing).
 - **[Ubuntu `7.0` Moorefield Kernel Patches](docs/kernel-patches.md)** — Kernel patches for USB gadget, CPU frequency scaling, watchdog, and CPA-safe module loading.
 - **[Benchmarks & Validation](docs/benchmarks.md)** — Thermal curves, CPU/crypto/eMMC/USB benchmarks, and Raspberry Pi performance comparison.
-- **[Open-Source PowerVR `G6430` Firmware & Graphics Stack](open-rogue-fw/README.md)** — Open-source GPU firmware, Linux 6.18 Atomic KMS + 2D DRM driver, Xorg driver, Wayland/X11 demos, and graphics benchmarks.
+- **[Open-Source PowerVR `G6430` Firmware & Graphics Stack](open-rogue-fw/README.md)** — Open-source GPU firmware, Linux `7.0` Atomic KMS + 2D DRM driver, Xorg driver, Wayland/X11 demos, and graphics benchmarks.
 
 ---
 

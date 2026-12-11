@@ -1,6 +1,6 @@
 # Hardware Validation, Benchmarks & Raspberry Pi Comparison
 
-All measurements below were captured live on an ASUS/Google Nexus Player (`fugu`, Intel Atom Z3560, `1 GiB` RAM, `8 GiB` eMMC) running standalone **Ubuntu 26.04 LTS (`amd64`)** on **Linux `6.18.67-fugu`** booted via our **U-Boot SFI → ACPI 6.6 bridge**.
+All measurements below were captured live on an ASUS/Google Nexus Player (`fugu`, Intel Atom Z3560, `1 GiB` RAM, `8 GiB` eMMC) running standalone **Ubuntu 26.04 LTS (`amd64`)** on **Linux `7.0-fugu`** (and initial bring-up `6.18.67-fugu`) booted via our **U-Boot SFI → ACPI 6.6 bridge**.
 
 ---
 

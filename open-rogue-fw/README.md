@@ -1,16 +1,16 @@
-# `open-rogue-fw`: Open-Source PowerVR Rogue META2 Firmware, Linux 6.18 Atomic KMS + 2D DRM Driver & Xorg EXA / Wayland Stack
+# `open-rogue-fw`: Open-Source PowerVR Rogue META2 Firmware, Linux 7.0 Atomic KMS + 2D DRM Driver & Xorg EXA / Wayland Stack
 
 `open-rogue-fw` is a clean-room, dual MIT/GPLv2 open-source **PowerVR Series6 / Series6XT ("Rogue")** GPU and Intel Moorefield display acceleration stack consisting of:
 
 1. **Bare-Metal META2 (`MTP218`) GPU Firmware (`firmware/`):** Open-source microcontroller firmware (`4.3 KiB` `.ldr` / `12 KiB` mainline `v3` `.fw`) written in standard 32-bit META 2.1 assembly and C (`-mmetac=2.1 -mno-minim`).
-2. **Mainline Linux `6.18+` Atomic KMS + `PSB_GTT` + HDMI Audio + 2D `TLA` Kernel Driver (`host-kmod/fugu_rgx_drm.c`, `fugu_rgx_kms.c`, `fugu_hdmi_audio.c`):** Full DRM/KMS/GEM + ALSA driver (`v1.2.0`, `/dev/dri/card0` + `/dev/dri/renderD128` + `fugu_rgxdrmfb` console + ALSA `FuguHDMI` `pcmC0D0p`) replacing `simpledrm` via `aperture_remove_conflicting_devices()`. Simultaneously maps every `drm_gem_shmem` buffer into **both** the PowerVR `G6430` 40-bit BIF MMU (`0x80_00000000+`) and Intel Moorefield's `PSB_GTT` Display MMU (`BGSM = 0x3ff80000`) for zero-copy `60 Hz` VSync page-flipping (`DSPBSURF` `0x7119C`), Moorefield's dedicated `64x64` `ARGB8888` Hardware Cursor Plane (`CURBCNTR` `0x700C0`), **4-descriptor DMA HDMI Audio (`HAD v1` @ `0x69000`, `32–192 kHz` 2–8ch LPCM, zero firmware blobs)**, and hardware PCI-MSI VBlank + audio buffer-done interrupts (`IRQ 110`).
+2. **Linux `7.0` (`6.18+`) Atomic KMS + `PSB_GTT` + HDMI Audio + 2D `TLA` Kernel Driver (`host-kmod/fugu_rgx_drm.c`, `fugu_rgx_kms.c`, `fugu_hdmi_audio.c`):** Full DRM/KMS/GEM + ALSA driver (`v1.2.0`, `/dev/dri/card0` + `/dev/dri/renderD128` + `fugu_rgxdrmfb` console + ALSA `FuguHDMI` `pcmC0D0p`) replacing `simpledrm` via `aperture_remove_conflicting_devices()`. Simultaneously maps every `drm_gem_shmem` buffer into **both** the PowerVR `G6430` 40-bit BIF MMU (`0x80_00000000+`) and Intel Moorefield's `PSB_GTT` Display MMU (`BGSM = 0x3ff80000`) for zero-copy `60 Hz` VSync page-flipping (`DSPBSURF` `0x7119C`), Moorefield's dedicated `64x64` `ARGB8888` Hardware Cursor Plane (`CURBCNTR` `0x700C0`), **4-descriptor DMA HDMI Audio (`HAD v1` @ `0x69000`, `32–192 kHz` 2–8ch LPCM, zero firmware blobs)**, and hardware PCI-MSI VBlank + audio buffer-done interrupts (`IRQ 110`).
 3. **Clean-Room Xorg `21.1+` Atomic KMS + `EXA` 2D Driver (`xorg-driver-fugu/fugu_drv.so` `v1.1.0`):** Binds natively via Xorg `PlatformProbe`/`PciProbe` (`8086:1480`) to `/dev/dri/card0`, driving double-buffered `PSB_GTT` VSync page-flips, Moorefield's `64x64` `ARGB8888` hardware cursor (`drmModeSetCursor` / `drmModeMoveCursor` for both ARGB Xcursor and 2-color core X11 cursors), and batched PowerVR `G6430` `TLA` 2D acceleration (`Solid`, `Copy`, 4-way overlap-safe `Scroll`, all 16 `GX*` ROP4s, and bounded WB-cached CPU fallbacks). Also runs standard **Wayland** compositors (`labwc` / `wlroots` DRM backend, `Xwayland`, `foot`) and generic Xorg `modesetting` out of the box.
 4. **1080p Silicon Verification, KMS Page-Flip & Live Demo Suite (`tools/`):**
    - `fugu_2d_bench`: Pixel-exactness validator (`2,073,600` pixels + 4-way overlapping scrolls) and `1920x1080` throughput benchmark.
    - `fugu_kms_test`: Atomic KMS zero-copy `TLA` + `PSB_GTT` `60.0 Hz` VSync page-flip, PCI-MSI VBlank IRQ, and `64x64` hardware cursor validator.
    - `fugu_x11_demo`: Live `60 FPS` X11 hardware 2D showcase exercising offscreen EXA pixmaps, `ROP4` `GXxor` prisms, self-scrolling marquee, `60 Hz` hardware cursor orbit, and real-time GPU/SoC telemetry.
 
-Developed and silicon-verified on a real **ASUS/Google Nexus Player (`fugu`)** running **mainline Linux `6.18.67` (`x86_64`) + Ubuntu 26.04 LTS** on the **Intel Atom Z3560 ("Moorefield")** SoC with a 4-cluster **PowerVR G6430 (`BVNC 1.72.4.12`)**.
+Developed and silicon-verified on a real **ASUS/Google Nexus Player (`fugu`)** running **Ubuntu 26.04 LTS (`linux-source-7.0.0`, `x86_64`)** on the **Intel Atom Z3560 ("Moorefield")** SoC with a 4-cluster **PowerVR G6430 (`BVNC 1.72.4.12`)**.
 
 ---
 
@@ -121,10 +121,10 @@ make PROFILE=1_72_4_12          # PowerVR G6430 (Nexus Player)
 make PROFILE=4_40_2_51          # PowerVR GX6250 (MT8173)
 ```
 
-### 2. Build & Load the Linux `6.18+` Atomic KMS + 2D `TLA` Driver (`fugu_rgx_drm.ko`)
+### 2. Build & Load the Linux `7.0` (`6.18+`) Atomic KMS + 2D `TLA` Driver (`fugu_rgx_drm.ko`)
 
 ```bash
-make -C host-kmod KDIR=/path/to/linux-6.18.67
+make -C host-kmod KDIR=/path/to/linux-source-7.0.0
 ```
 
 Install and load on the Nexus Player (pass `enable_kms=0` only if you want legacy `simpledrm` render-only mode):

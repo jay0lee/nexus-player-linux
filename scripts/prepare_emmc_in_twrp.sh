@@ -168,7 +168,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get install -y --no-install-recommends ca-certificates 2>/dev/null || true
 apt-get update
 apt-get install -y --no-install-recommends \
-  systemd systemd-sysv dbus udev kmod initramfs-tools \
+  systemd systemd-sysv libpam-systemd dbus udev kmod initramfs-tools \
   openssh-server sudo locales ca-certificates curl gpg \
   iproute2 iputils-ping iw wpasupplicant wireless-regdb bluez \
   alsa-utils bsdextrautils nano vim-tiny htop net-tools
@@ -186,7 +186,7 @@ cat > /etc/fstab << 'FSTAB'
 FSTAB
 
 if ! id -u fugu >/dev/null 2>&1; then
-  useradd -m -s /bin/bash -G sudo,adm,dialout,netdev,audio,video,render fugu
+  useradd -m -s /bin/bash -G sudo,adm,dialout,netdev,audio,video,render,input fugu
 fi
 echo "fugu:fugu" | chpasswd
 echo "root:fugu" | chpasswd

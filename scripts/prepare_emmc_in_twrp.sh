@@ -402,8 +402,8 @@ RemainAfterExit=yes
 WantedBy=multi-user.target
 UNIT
 
-echo bnep > /etc/modules-load.d/fugu-bt.conf
-systemctl enable systemd-networkd.service systemd-resolved.service ssh.service \
+printf "bnep\nuhid\n" > /etc/modules-load.d/fugu-bt.conf
+systemctl enable systemd-networkd.service systemd-resolved.service ssh.service bluetooth.service \
   fugu-usb-gadget.service serial-getty@ttyGS0.service fugu-wifi-tuning.service \
   fugu-bootguard-clear.service fugu-zram.service
 

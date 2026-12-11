@@ -156,8 +156,9 @@ Still in the **same TWRP session** from Step 2:
 After ~15 seconds, the Nexus Player boots into Linux `7.0` and exposes a **Micro-USB serial console** (`/dev/cu.usbmodem*` on macOS, `/dev/ttyACM0` on Linux) and **Micro-USB Ethernet** (`169.254.77.2` / `10.77.0.2`).
 
 1. **Share internet from your host computer over Micro-USB** *(recommended, since `ubuntu-base` does not have `iw` or `wpasupplicant` installed yet)*:
-   - **Linux host:** Replace `<usb-iface>` with the new USB Ethernet interface from `ip -br link` (e.g. `enx02f067000001`):
+   - **Linux host:** Replace `<usb-iface>` with the new USB Ethernet interface from `ip -br link` (e.g. `enx02f067000001`), and stop `ModemManager` if running so it does not probe `/dev/ttyACM0`:
      ```bash
+     sudo systemctl stop ModemManager 2>/dev/null || true
      sudo ip addr add 10.77.0.1/24 dev <usb-iface>
      sudo ip link set <usb-iface> up
      sudo sysctl -w net.ipv4.ip_forward=1
@@ -225,9 +226,9 @@ Change your default password (`passwd`), and your base Ubuntu 26.04 LTS `x86_64`
 > **Avoid standard `ubuntu-desktop` (GNOME) and Snap browsers (`firefox` / `chromium`):**
 > The Nexus Player has `1 GiB` of RAM (`+ 512 MiB` ZRAM), `~5.8 GiB` of usable eMMC root storage, and 2D hardware acceleration (no 3D OpenGL/Vulkan). Standard GNOME and Snap packages will exhaust RAM and disk space. Instead, use `--no-install-recommends` with **Labwc**, **LXQt (Lubuntu)**, or **XFCE (Xubuntu)** below, paired with native `.deb` browsers.
 
-### Option A: Labwc Wayland Desktop + Lightweight Browser *(Recommended — `~140 MiB` Idle RAM)*
+### Option A: Labwc Wayland Desktop + Lightweight Browser *(Recommended — `~175 MiB` Idle RAM)*
 
-`labwc` is a fast, Openbox-style stacking Wayland compositor that renders directly into zero-copy `1080p@60Hz` KMS scanout buffers (`WLR_RENDERER=pixman`) using the hardware `64x64` cursor plane, paired with `waybar` (top panel), `fuzzel` (app launcher), `foot` (terminal), `pcmanfm` (file manager), and lightweight native `.deb` browsers (`netsurf-gtk` and `luakit`):
+`labwc` is a fast, Openbox-style stacking Wayland compositor that renders directly into zero-copy `1080p@60Hz` KMS scanout buffers (`WLR_RENDERER=pixman`) using the hardware `64x64` cursor plane, paired with `waybar` (top panel), `fuzzel` (app launcher), `foot` (terminal), `pcmanfm` (file manager), and lightweight native `.deb` browsers (`netsurf-gtk` and `luakit`). The entire OS + desktop + both browsers uses only **`~1.2 GiB`** of disk space, leaving **`4.3 GiB` free** on internal eMMC:
 
 ```bash
 sudo apt update
@@ -235,8 +236,8 @@ sudo apt install -y --no-install-recommends \
   libpam-systemd seatd greetd tuigreet \
   labwc waybar fuzzel swaybg foot pcmanfm \
   netsurf-gtk luakit \
-  fonts-dejavu-core fonts-liberation2 adwaita-icon-theme
-sudo usermod -aG video,render,input,audio,_seatd "$USER"
+  fonts-dejavu-core fonts-liberation2 fonts-font-awesome adwaita-icon-theme
+sudo usermod -aG video,render,input,audio "$USER"
 ```
 
 Create a clean default desktop configuration (`~/.config/labwc/`) with a top status bar, keyboard launcher (`Super` or `Alt+Space`), and a full right-click desktop menu (usable with just a USB/Bluetooth mouse):
@@ -245,6 +246,7 @@ Create a clean default desktop configuration (`~/.config/labwc/`) with a top sta
 mkdir -p ~/.config/labwc
 
 cat > ~/.config/labwc/environment << 'EOF'
+LANG=C.UTF-8
 WLR_RENDERER=pixman
 XDG_CURRENT_DESKTOP=wlroots
 QT_QPA_PLATFORM=wayland
@@ -274,16 +276,21 @@ cat > ~/.config/labwc/menu.xml << 'EOF'
 EOF
 ```
 
-Enable `greetd` to start on HDMI at boot (shows a lightweight login prompt on `tty1`, or replace `tuigreet ...` with `command = "labwc"` and `user = "fugu"` if you want automatic TV boot-to-desktop without a keyboard):
+Enable `greetd` to start on HDMI at boot (uncomment the `[initial_session]` block if you want the Nexus Player to boot straight into the desktop on a TV without needing a keyboard to log in):
 
 ```bash
 sudo tee /etc/greetd/config.toml > /dev/null << 'EOF'
 [terminal]
-vt = 1
+vt = 7
 
 [default_session]
-command = "tuigreet --time --remember --cmd labwc"
+command = "tuigreet --time --remember --cmd 'env WLR_RENDERER=pixman labwc'"
 user = "_greetd"
+
+# Optional: auto-login straight into Labwc on boot
+# [initial_session]
+# command = "env WLR_RENDERER=pixman labwc"
+# user = "fugu"
 EOF
 sudo systemctl enable --now greetd
 ```

@@ -49,7 +49,7 @@ You can install in one of two ways:
 
 Once the base system is installed, you can keep it as a lean headless server (`~90 MiB` idle RAM) or follow **Step 7** of the [Installation Guide](docs/installation-guide.md#step-7-optional-install-a-lightweight-desktop-environment) to set up a lightweight desktop tailored for `1 GiB` RAM:
 
-- **Labwc (Wayland)** + `waybar` + `fuzzel` + lightweight browser *(recommended — `~140 MiB` idle RAM)*
+- **Labwc (Wayland)** + `waybar` + `fuzzel` + lightweight browser *(recommended — `~175 MiB` idle RAM)*
 - **Minimal Lubuntu / LXQt (X11)** accelerated by `xserver-xorg-video-fugu`
 - **Minimal Xubuntu / XFCE (X11)** accelerated by `xserver-xorg-video-fugu`
 

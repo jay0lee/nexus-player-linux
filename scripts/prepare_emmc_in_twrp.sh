@@ -40,9 +40,12 @@ done
 
 echo "=== [1/5] Checking ADB connection to TWRP ==="
 adb wait-for-recovery
-# Wait for TWRP's initial MTP/ADB USB gadget re-enumeration to settle
-for _ in 1 2 3 4 5; do
-  adb shell "grep -q 'MTP Enabled' /tmp/recovery.log 2>/dev/null" && break
+# Wait for TWRP's initial MTP/ADB USB gadget re-enumeration to settle (~8-10s on cold TWRP boot)
+for _ in $(seq 1 15); do
+  if adb shell "grep -q 'MTP Enabled' /tmp/recovery.log 2>/dev/null" 2>/dev/null; then
+    sleep 2
+    break
+  fi
   sleep 1
 done
 adb wait-for-recovery
@@ -111,6 +114,13 @@ if [ -d "$BRCM_DIR" ] && [ -n "$(ls -A "$BRCM_DIR" 2>/dev/null)" ]; then
 fi
 
 echo "=== [4/5] Installing first-boot bootstrap (Micro-USB serial + Ethernet + fugu-finish-install) ==="
+HOST_DNS="$({
+  resolvectl dns 2>/dev/null | tr ' ' '\n'
+  scutil --dns 2>/dev/null | awk '/nameserver\[[0-9]+\]/{print $3}'
+  awk '/^nameserver/{print $2}' /etc/resolv.conf 2>/dev/null
+} | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | grep -vE '^127\.' | head -n 1 || true)"
+: "${HOST_DNS:=1.1.1.1}"
+echo "Detected upstream IPv4 DNS for USB NAT: $HOST_DNS"
 cat > "$TMPDIR/firstboot-init" << 'EOF'
 #!/bin/sh
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -157,7 +167,9 @@ if [ -n "$UDC" ]; then
   ip route add default via 10.77.0.1 dev usb0 2>/dev/null || true
 fi
 
+rm -f /etc/resolv.conf
 cat > /etc/resolv.conf << 'DNS'
+nameserver __HOST_DNS__
 nameserver 1.1.1.1
 nameserver 8.8.8.8
 DNS
@@ -190,8 +202,8 @@ fi
 
 if [ "$(/bin/date -u +%Y)" -lt 2026 ]; then
   echo "Syncing system clock (RTC was reset during recovery)..."
-  ntpd -n -q -p time.google.com -p pool.ntp.org >/dev/null 2>&1 || {
-    HTTP_DATE="$(wget -S --spider http://archive.ubuntu.com/ubuntu/ 2>&1 | sed -n 's/^[[:space:]]*Date:[[:space:]]*//p' | head -n 1)"
+  ntpd -n -q -p 162.159.200.1 -p time.google.com -p pool.ntp.org >/dev/null 2>&1 || {
+    HTTP_DATE="$( (wget -S --spider http://archive.ubuntu.com/ubuntu/ 2>&1 || true) | sed -n 's/^[[:space:]]*Date:[[:space:]]*//p;q' )"
     [ -n "$HTTP_DATE" ] && /bin/date -u -s "$HTTP_DATE" >/dev/null 2>&1 || true
   }
   hwclock -w -u 2>/dev/null || true
@@ -205,7 +217,7 @@ if [ -f /etc/apt/sources.list.d/nexus-player-linux.list ] && [ ! -f /etc/ssl/cer
 fi
 apt-get update
 apt-get install -y --no-install-recommends \
-  ca-certificates systemd systemd-sysv libpam-systemd dbus udev kmod initramfs-tools \
+  ca-certificates systemd systemd-sysv systemd-resolved libpam-systemd dbus udev kmod initramfs-tools \
   openssh-server sudo locales curl gpg \
   iproute2 iputils-ping iw wpasupplicant wireless-regdb bluez \
   alsa-utils bsdextrautils nano vim-tiny htop net-tools
@@ -228,6 +240,7 @@ rm -f /usr/local/sbin/ip /usr/local/sbin/ping /usr/local/sbin/ifconfig \
 
 echo "=== [3/4] Configuring user (fugu/fugu), ZRAM, USB gadget, cpufreq, and bootguard ==="
 echo "fugu" > /etc/hostname
+echo "LANG=C.UTF-8" > /etc/default/locale
 cat > /etc/fstab << 'FSTAB'
 /dev/mmcblk0p11 / ext4 defaults,noatime,errors=remount-ro 0 1
 FSTAB
@@ -270,6 +283,11 @@ Name=usb0
 [Network]
 Address=169.254.77.2/16
 Address=10.77.0.2/24
+DNS=__HOST_DNS__
+DNS=1.1.1.1
+[Route]
+Gateway=10.77.0.1
+Metric=200
 NET
 
 cat > /etc/systemd/network/20-wlan0.network << 'NET'
@@ -390,6 +408,7 @@ systemctl enable systemd-networkd.service systemd-resolved.service ssh.service \
   fugu-bootguard-clear.service fugu-zram.service
 
 echo "=== [4/4] Restoring systemd as /sbin/init and rebooting into Ubuntu 26.04 LTS ==="
+ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
 ln -sf /lib/systemd/systemd /sbin/init
 dd if=/dev/zero of=/dev/mem bs=8 count=1 seek=33554400 conv=notrunc 2>/dev/null || true
 echo pci > /sys/kernel/reboot/type || true
@@ -399,6 +418,8 @@ sleep 3
 reboot -f
 EOF
 
+sed -i.bak "s/__HOST_DNS__/$HOST_DNS/g" "$TMPDIR/firstboot-init" "$TMPDIR/fugu-finish-install"
+rm -f "$TMPDIR"/*.bak
 adb push "$TMPDIR/firstboot-init" /mnt/ubuntu/sbin/init
 adb push "$TMPDIR/fugu-finish-install" /mnt/ubuntu/usr/local/sbin/fugu-finish-install
 adb shell 'chmod 0755 /mnt/ubuntu/sbin/init /mnt/ubuntu/usr/local/sbin/fugu-finish-install'

@@ -72,6 +72,8 @@ sed -i.bak 's/#define DEFAULT_MINIM_ASM_SPEC .*/#define DEFAULT_MINIM_ASM_SPEC "
 sed -i.bak 's/#define DEFAULT_MINIM_LINK_SPEC .*/#define DEFAULT_MINIM_LINK_SPEC ""/' gcc/config/metag/elf.h
 sed -i.bak 's/^MULTILIB_OPTIONS=.*/MULTILIB_OPTIONS=/' gcc/config/metag/t-metag-linux
 sed -i.bak 's/^MULTILIB_DIRNAMES=.*/MULTILIB_DIRNAMES=/' gcc/config/metag/t-metag-linux
+# Fix typo in img-meta gcc-4.2.4 lib1funcs.asm non-PIC __umodsi3 (DRtP -> D1RtP)
+sed -i.bak 's/\bDRtP\b/D1RtP/g' gcc/config/metag/lib1funcs.asm
 
 rm -rf "$WORK/build-gcc"
 mkdir -p "$WORK/build-gcc"

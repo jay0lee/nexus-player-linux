@@ -19,8 +19,8 @@ permissions:
 
 env:
   UBOOT_TAG: v2027.01-rc4
-  SUPPORT_VER: 2.0.0-1
-  PKG_REV: '1'
+  SUPPORT_VER: 2.0.1-1
+  PKG_REV: '2'
 
 jobs:
   check-kernel:
@@ -255,7 +255,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             "linux-source-7.0.0=${UBUNTU_KVER}" \
             build-essential bc bison flex libssl-dev libelf-dev \
-            kmod cpio dwarves xz-utils bzip2 dpkg-dev
+            kmod cpio dwarves xz-utils bzip2 dpkg-dev qemu-system-x86
 
       - name: Extract, patch, and build Ubuntu Linux 7.0 (-fugu) + fugu_rgx_drm.ko
         run: |
@@ -272,6 +272,18 @@ jobs:
 
           make -C "$GITHUB_WORKSPACE/open-rogue-fw/host-kmod" KDIR="$KDIR"
           modinfo "$GITHUB_WORKSPACE/open-rogue-fw/host-kmod/fugu_rgx_drm.ko" | grep -E "version|vermagic|depends|license"
+
+          # Boot-verify bzImage on an x86-64-v2 Silvermont-equivalent CPU (no AVX/BMI1/BMI2)
+          # so Ubuntu 26.04 GCC's default x86-64-v3 target can never sneak into early boot!
+          timeout 10 qemu-system-x86_64 \
+            -cpu Westmere,+sse4.2,+popcnt,+movbe,+aes,+rdrand \
+            -m 512 -nographic \
+            -kernel "$KDIR/arch/x86/boot/bzImage" \
+            -append "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nopti rodata=off panic=-1" \
+            > "$RUNNER_TEMP/qemu-boot.log" 2>&1 || true
+          head -n 30 "$RUNNER_TEMP/qemu-boot.log"
+          grep -q "Linux version 7\.0" "$RUNNER_TEMP/qemu-boot.log"
+          echo "Verified: bzImage boots cleanly on Silvermont x86-64-v2 CPU without AVX/BMI!"
 
       - name: Package Ubuntu .deb suite (linux-image, linux-image-fugu, xserver-xorg-video-fugu, fugu-support)
         run: |

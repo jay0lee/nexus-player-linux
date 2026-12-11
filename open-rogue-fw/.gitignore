@@ -1,0 +1,25 @@
+# Build outputs
+build/
+
+# Out-of-tree Linux kernel module artifacts
+host-kmod/*.ko
+host-kmod/*.o
+host-kmod/*.mod
+host-kmod/*.mod.c
+host-kmod/*.mod.o
+host-kmod/*.symvers
+host-kmod/*.order
+host-kmod/Module.symvers
+host-kmod/modules.order
+host-kmod/.*.cmd
+host-kmod/*_main.c
+
+# Userspace benchmark, Wayland/X11 demos & Xorg EXA driver binaries
+tools/fugu_2d_bench
+tools/fugu_kms_test
+tools/fugu_x11_demo
+tools/fugu_wayland_demo
+tools/*protocol*.c
+tools/*protocol*.h
+xorg-driver-fugu/fugu_drv.so
+xorg-driver-fugu/*.o

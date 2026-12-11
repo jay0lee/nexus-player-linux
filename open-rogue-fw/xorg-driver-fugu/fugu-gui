@@ -1,0 +1,145 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only OR MIT
+# Start or stop hardware-accelerated Xorg EXA or Wayland (labwc) on fugu.
+set -e
+
+GUI_USER="${FUGU_GUI_USER:-fugu}"
+GUI_UID="$(id -u "${GUI_USER}")"
+GUI_GID="$(id -g "${GUI_USER}")"
+XDG_DIR="/run/user/${GUI_UID}"
+
+ensure_runtime_dir() {
+    if [ ! -d "${XDG_DIR}" ]; then
+        install -d -m 0700 -o "${GUI_UID}" -g "${GUI_GID}" "${XDG_DIR}"
+    fi
+}
+
+case "${1:-start}" in
+start)
+    modprobe fugu_rgx_drm
+    pkill -u "${GUI_USER}" -x labwc 2>/dev/null || true
+    if pgrep -f "/usr/lib/xorg/Xorg :0" >/dev/null 2>&1; then
+        echo "fugu-gui: Xorg :0 is already running."
+        exit 0
+    fi
+    setsid /usr/lib/xorg/Xorg :0 vt2 -keeptty -noreset -logfile /var/log/Xorg.0.log </dev/null >/dev/null 2>&1 &
+    i=0
+    while [ ! -S /tmp/.X11-unix/X0 ] && [ "$i" -lt 40 ]; do
+        sleep 0.2
+        i=$((i + 1))
+    done
+    DISPLAY=:0 xhost "+SI:localuser:${GUI_USER}" >/dev/null
+    DISPLAY=:0 xsetroot -solid "#14213d"
+    DISPLAY=:0 xset s off -dpms
+    su - "${GUI_USER}" -c "DISPLAY=:0 setsid openbox </dev/null >/dev/null 2>&1 &"
+    sleep 0.5
+    su - "${GUI_USER}" -c "DISPLAY=:0 setsid xterm -fa 'DejaVu Sans Mono' -fs 11 -bg '#0b132b' -fg '#e0fbfc' </dev/null >/dev/null 2>&1 &"
+    echo "fugu-gui: Hardware-accelerated X11 Openbox session active on :0 (HDMI)."
+    ;;
+wayland)
+    modprobe fugu_rgx_drm
+    pkill -f "/usr/lib/xorg/Xorg :0" 2>/dev/null || true
+    sleep 0.3
+    ensure_runtime_dir
+    systemctl start seatd 2>/dev/null || true
+    if pgrep -u "${GUI_USER}" -x labwc >/dev/null 2>&1; then
+        echo "fugu-gui: Wayland (labwc) is already running."
+        exit 0
+    fi
+    su - "${GUI_USER}" -c "LANG=C.UTF-8 XDG_RUNTIME_DIR='${XDG_DIR}' LIBSEAT_BACKEND=seatd WLR_RENDERER=pixman setsid labwc </dev/null >/dev/null 2>&1 &"
+    i=0
+    while [ ! -S "${XDG_DIR}/wayland-0" ] && [ "$i" -lt 40 ]; do
+        sleep 0.2
+        i=$((i + 1))
+    done
+    su - "${GUI_USER}" -c "LANG=C.UTF-8 XDG_RUNTIME_DIR='${XDG_DIR}' WAYLAND_DISPLAY=wayland-0 setsid foot -f 'DejaVu Sans Mono:size=12' </dev/null >/dev/null 2>&1 &"
+    echo "fugu-gui: Native Wayland (labwc + foot) active on /dev/dri/card0 (HDMI)."
+    ;;
+wayland-demo)
+    modprobe fugu_rgx_drm
+    modprobe uinput 2>/dev/null || true
+    if [ -e /dev/uinput ]; then
+        chgrp input /dev/uinput 2>/dev/null || true
+        chmod 0660 /dev/uinput 2>/dev/null || true
+    fi
+    for p in labwc fugu_wayland_demo foot xclock xeyes; do
+        pkill -u "${GUI_USER}" -x "$p" 2>/dev/null || true
+    done
+    pkill -f "/usr/lib/xorg/Xorg :0" 2>/dev/null || true
+    sleep 0.4
+    ensure_runtime_dir
+    systemctl start seatd 2>/dev/null || true
+    CFG_DIR="${XDG_DIR}/labwc-demo"
+    install -d -m 0700 -o "${GUI_UID}" -g "${GUI_GID}" "${CFG_DIR}"
+    cat > "${CFG_DIR}/rc.xml" << 'EOF'
+<?xml version="1.0"?>
+<labwc_config>
+  <windowRules>
+    <windowRule identifier="fugu-wayland-demo">
+      <action name="MoveTo" x="28" y="42" />
+    </windowRule>
+    <windowRule identifier="fugu-wl-telemetry">
+      <action name="MoveTo" x="1184" y="42" />
+    </windowRule>
+    <windowRule title="xclock">
+      <action name="MoveTo" x="1184" y="490" />
+    </windowRule>
+    <windowRule identifier="fugu-wl-kms">
+      <action name="MoveTo" x="1184" y="608" />
+    </windowRule>
+  </windowRules>
+</labwc_config>
+EOF
+    chown "${GUI_UID}:${GUI_GID}" "${CFG_DIR}/rc.xml"
+    su - "${GUI_USER}" -c "LANG=C.UTF-8 XDG_RUNTIME_DIR='${XDG_DIR}' LIBSEAT_BACKEND=seatd WLR_RENDERER=pixman setsid labwc -C '${CFG_DIR}' </dev/null >/dev/null 2>&1 &"
+    i=0
+    while [ ! -S "${XDG_DIR}/wayland-0" ] && [ "$i" -lt 40 ]; do
+        sleep 0.2
+        i=$((i + 1))
+    done
+    su - "${GUI_USER}" -c "LANG=C.UTF-8 XDG_RUNTIME_DIR='${XDG_DIR}' WAYLAND_DISPLAY=wayland-0 setsid /usr/local/bin/fugu_wayland_demo --orbit-cursor </dev/null >/dev/null 2>&1 &"
+    su - "${GUI_USER}" -c "LANG=C.UTF-8 XDG_RUNTIME_DIR='${XDG_DIR}' WAYLAND_DISPLAY=wayland-0 setsid foot -a fugu-wl-telemetry -T 'Wayland + Moorefield SoC Telemetry (foot)' -w 690x400 -f 'DejaVu Sans Mono:size=10.5' sh -c 'while :; do mhz=\$(awk -F\": \" \"/cpu MHz/{printf \\\"%.0f\\\", \\\$2; exit}\" /proc/cpuinfo); tc=\$(awk \"{printf \\\"%.1f\\\", \\\$1/1000}\" /sys/class/hwmon/hwmon0/temp2_input 2>/dev/null); ld=\$(cut -d\" \" -f1-3 /proc/loadavg); printf \"[%s] wayland-0 | Z3560: %4s MHz | %s C | Load: %s\n\" \"\$(date +%H:%M:%S)\" \"\$mhz\" \"\$tc\" \"\$ld\"; sleep 1; done' </dev/null >/dev/null 2>&1 &"
+    su - "${GUI_USER}" -c "LANG=C.UTF-8 XDG_RUNTIME_DIR='${XDG_DIR}' WAYLAND_DISPLAY=wayland-0 setsid foot -a fugu-wl-kms -T 'Atomic KMS + PCI-MSI IRQ 110 Live Status (foot)' -w 690x360 -f 'DejaVu Sans Mono:size=10.5' sh -c 'while :; do irq=\$(awk \"/fugu_rgx/{print \\\$2+\\\$3+\\\$4+\\\$5}\" /proc/interrupts); printf \"\033[H\033[2J\033[1;32m=== Linux 6.18.67 Atomic KMS + Wayland Stack ===\033[0m\n\n  Compositor : labwc 0.9.3 (wlroots 0.19 DRM backend)\n  DRM Device : /dev/dri/card0 + /dev/dri/renderD128\n  Connector  : card0-HDMI-A-1 (1920x1080@60Hz, Pipe B)\n  Scanout MMU: Intel Moorefield PSB_GTT + Rogue 40-bit BIF\n  HW Cursor  : 64x64 ARGB8888 (CURBCNTR 0x700C0)\n  GPU FW     : open-rogue-fw META2 (4,364 bytes, MIT/GPLv2)\n  Xwayland   : active on :0 (rootless)\n\n  \033[1;36mLive PCI-MSI VBlank Interrupts (IRQ 110): %s\033[0m\n\" \"\$irq\"; sleep 1; done' </dev/null >/dev/null 2>&1 &"
+    sleep 0.5
+    su - "${GUI_USER}" -c "LANG=C.UTF-8 XDG_RUNTIME_DIR='${XDG_DIR}' WAYLAND_DISPLAY=wayland-0 DISPLAY=:0 setsid xclock -digital -update 1 -face 'DejaVu Sans Mono-16' -bg '#1e293b' -fg '#38bdf8' -geometry 690x76+1184+490 </dev/null >/dev/null 2>&1 &"
+    echo "fugu-gui: Launched Native Wayland + PRIME G6430 2D TLA showcase on /dev/dri/card0."
+    ;;
+stop)
+    for p in labwc fugu_wayland_demo fugu_x11_demo; do
+        pkill -u "${GUI_USER}" -x "$p" 2>/dev/null || true
+    done
+    pkill -f "/usr/lib/xorg/Xorg :0" 2>/dev/null || true
+    sleep 0.3
+    if command -v chvt >/dev/null 2>&1; then
+        chvt 1 || true
+    fi
+    echo "fugu-gui: Stopped GUI session and returned to console."
+    ;;
+status)
+    if pgrep -f "/usr/lib/xorg/Xorg :0" >/dev/null 2>&1; then
+        echo "fugu-gui: X11 RUNNING on :0"
+        grep -E "FUGU\(0\): (PowerVR|Atomic KMS|EXA)" /var/log/Xorg.0.log | tail -n 4 || true
+    elif pgrep -u "${GUI_USER}" -x labwc >/dev/null 2>&1; then
+        echo "fugu-gui: WAYLAND (labwc) RUNNING on /dev/dri/card0"
+    else
+        echo "fugu-gui: STOPPED"
+    fi
+    ;;
+demo)
+    "$0" start
+    for p in xterm xclock xeyes fugu_x11_demo; do
+        pkill -u "${GUI_USER}" -x "$p" 2>/dev/null || true
+    done
+    sleep 0.3
+    DISPLAY=:0 xsetroot -solid "#0f172a"
+    su - "${GUI_USER}" -c "DISPLAY=:0 setsid /usr/local/bin/fugu_x11_demo --orbit-cursor </dev/null >/dev/null 2>&1 &"
+    su - "${GUI_USER}" -c "DISPLAY=:0 setsid xterm -fa 'DejaVu Sans Mono' -fs 10 -bg '#0b132b' -fg '#38bdf8' -title 'Live Moorefield + G6430 Telemetry' -geometry 68x21+1236+52 -e sh -c 'while :; do mhz=\$(awk -F\": \" \"/cpu MHz/{printf \\\"%.0f\\\", \\\$2; exit}\" /proc/cpuinfo); tc=\$(awk \"{printf \\\"%.1f\\\", \\\$1/1000}\" /sys/class/hwmon/hwmon0/temp2_input 2>/dev/null); ld=\$(cut -d\" \" -f1-3 /proc/loadavg); printf \"[%s] Z3560: %4s MHz | Die: %s C | Load: %s\n\" \"\$(date +%H:%M:%S)\" \"\$mhz\" \"\$tc\" \"\$ld\"; sleep 1; done' </dev/null >/dev/null 2>&1 &"
+    su - "${GUI_USER}" -c "DISPLAY=:0 setsid xclock -digital -update 1 -face 'DejaVu Sans Mono-16' -bg '#1e293b' -fg '#f8fafc' -geometry 420x76+1236+510 </dev/null >/dev/null 2>&1 &"
+    su - "${GUI_USER}" -c "DISPLAY=:0 setsid xeyes -bg '#0f172a' -fg '#020617' -center '#f8fafc' -outline '#38bdf8' -geometry 620x340+1236+640 </dev/null >/dev/null 2>&1 &"
+    echo "fugu-gui: Launched live PowerVR G6430 Atomic KMS + 2D TLA showcase on :0."
+    ;;
+*)
+    echo "Usage: $0 {start|demo|wayland|wayland-demo|stop|status}" >&2
+    exit 1
+    ;;
+esac

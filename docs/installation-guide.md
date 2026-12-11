@@ -1,4 +1,4 @@
-# Installation Guide: Nexus Player → Ubuntu 26.04 LTS Server
+# Installation Guide: Nexus Player → Ubuntu 26.04 LTS Desktop & Server
 
 Follow these **6 linear steps in order** — there is no jumping around. In **Step 3**, simply pick **either** prebuilt binaries (no compiler needed, ~1 minute) **or** compiling from source; every other step is identical.
 
@@ -61,21 +61,22 @@ ls -lh brcm-firmware/
 
 ---
 
-## Step 3: Get the Bootloader & Kernel (`dist/`)
+## Step 3: Get the Bootloader, Kernel & Graphics/Audio Packages (`dist/`)
 
-Pick **Option A** (fastest, no compiler needed) **or** **Option B** (compile everything yourself). Both place the exact same 4 files into `./dist/`.
+Pick **Option A** (fastest, no compiler needed) **or** **Option B** (compile everything yourself). Both place the required files into `./dist/`.
 
 ### Option A: Download Prebuilt Open-Source Binaries *(Recommended — ~1 minute)*
 
-Download the verified 100% open-source release assets from **[GitHub Releases (`v1.0.0`)](https://github.com/jay0lee/nexus-player-linux/releases/tag/v1.0.0)**:
+Download the verified 100% open-source release assets from **[GitHub Releases (`v1.1.0`)](https://github.com/jay0lee/nexus-player-linux/releases/tag/v1.1.0)**:
 ```bash
 mkdir -p dist
-BASE="https://github.com/jay0lee/nexus-player-linux/releases/download/v1.0.0"
+BASE="https://github.com/jay0lee/nexus-player-linux/releases/download/v1.1.0"
 for f in fugu-uboot-standalone-oss.img initrd-ubuntu-fugu-oss.cpio.gz \
-         vmlinuz-6.18.67-fugu linux-image-6.18.67-fugu_6.18.67-1_amd64.deb SHA256SUMS.txt; do
+         vmlinuz-6.18.67-fugu linux-image-6.18.67-fugu_6.18.67-2_amd64.deb \
+         fugu-graphics-audio_1.2.0_amd64.deb SHA256SUMS.txt; do
   curl -fL "$BASE/$f" -o "dist/$f"
 done
-(cd dist && grep -E "standalone-oss|initrd-ubuntu|vmlinuz|linux-image" SHA256SUMS.txt | sha256sum -c -)
+(cd dist && grep -E "standalone-oss|initrd-ubuntu|vmlinuz|linux-image|fugu-graphics-audio" SHA256SUMS.txt | sha256sum -c -)
 ```
 Proceed straight to **Step 4**.
 
@@ -119,7 +120,7 @@ Proceed straight to **Step 4**.
      --cmdline "fugu_bootmode=emmc" \
      -o dist/fugu-uboot-standalone.img
    ```
-   *(Build the `.deb` from `build/deb-stage/` with `dpkg-deb -Zgzip --build --root-owner-group` and copy it into `dist/linux-image-6.18.67-fugu_6.18.67-1_amd64.deb`.)*
+   *(Build the `.deb` from `build/deb-stage/` with `dpkg-deb -Zgzip --build --root-owner-group` and copy it into `dist/linux-image-6.18.67-fugu_6.18.67-2_amd64.deb`. See [open-rogue-fw/README.md](../open-rogue-fw/README.md) to build the graphics/audio stack from source, or grab the prebuilt `fugu-graphics-audio_1.2.0_amd64.deb` / `open_rogue_fw_ldr_blob.h` from `v1.1.0`.)*
 </details>
 
 ---
@@ -163,7 +164,7 @@ After ~15 seconds, the Nexus Player boots into Linux `6.18.67-fugu` and exposes 
    ip route replace default via 10.77.0.1 dev usb0   # or 192.168.2.1 if using macOS Internet Sharing
    fugu-finish-install
    ```
-   This installs `systemd`, `openssh-server`, `wpasupplicant`, `bluez`, and `linux-image-6.18.67-fugu_6.18.67-1_amd64.deb`, configures the default user (`fugu` / `fugu`), Micro-USB gadget (`fugu-usb-gadget.service`), `512 MiB` ZRAM swap, `schedutil` (`500 MHz – 1.833 GHz`), Wi-Fi tuning, the 1080p HDMI login banner, and the `FUGUTRY1` watchdog clear service, then **reboots hands-free into full Ubuntu 26.04 LTS**.
+   This installs `systemd`, `openssh-server`, `wpasupplicant`, `bluez`, `alsa-utils`, `linux-image-6.18.67-fugu_6.18.67-2_amd64.deb`, and `fugu-graphics-audio_1.2.0_amd64.deb`, configures the default user (`fugu` / `fugu`), Micro-USB gadget (`fugu-usb-gadget.service`), `512 MiB` ZRAM swap, `schedutil` (`500 MHz – 1.833 GHz`), Wi-Fi tuning, the 1080p HDMI login banner, and the `FUGUTRY1` watchdog clear service, then **reboots hands-free into full Ubuntu 26.04 LTS** with 1080p@60Hz Atomic KMS + HDMI audio active.
 
 ---
 
@@ -203,7 +204,36 @@ EOF
 sudo chmod 600 /etc/wpa_supplicant/wpa_supplicant-nl80211-wlan0.conf
 sudo systemctl enable --now wpa_supplicant-nl80211@wlan0.service
 ```
-Change your default password (`passwd`), and you're done — you now have a standalone, headless Ubuntu 26.04 LTS `x86_64` server!
+Change your default password (`passwd`), and you're done — you now have a standalone Ubuntu 26.04 LTS `x86_64` system with 1080p@60Hz HDMI output and ALSA HDMI audio!
+
+### Optional: Launch a Wayland or X11 Desktop & Test HDMI Audio
+
+If `fugu-graphics-audio` was installed in Step 3A, the PowerVR `G6430` KMS/2D driver (`fugu_rgx_drm`) and HDMI audio (`FuguHDMI`) are already active. Install your preferred desktop packages and launch with `fugu-gui`:
+
+```bash
+# Test HDMI audio over your TV/monitor speakers
+speaker-test -D default -c 2 -t wav -l 1
+
+# Native Wayland desktop (recommended)
+sudo apt install -y --no-install-recommends labwc foot xwayland x11-apps fonts-dejavu-core
+sudo fugu-gui wayland       # or: sudo fugu-gui wayland-demo
+
+# Hardware-accelerated X11 desktop
+sudo apt install -y --no-install-recommends xserver-xorg-core xinit openbox xterm x11-apps
+sudo fugu-gui start         # or: sudo fugu-gui demo
+```
+
+### Upgrading an Existing `v1.0.0` Installation
+
+If you already installed `v1.0.0`, upgrade in place directly on the Nexus Player with zero reflashing:
+```bash
+BASE="https://github.com/jay0lee/nexus-player-linux/releases/download/v1.1.0"
+curl -fLO "$BASE/linux-image-6.18.67-fugu_6.18.67-2_amd64.deb"
+curl -fLO "$BASE/fugu-graphics-audio_1.2.0_amd64.deb"
+sudo dpkg -i linux-image-6.18.67-fugu_6.18.67-2_amd64.deb fugu-graphics-audio_1.2.0_amd64.deb
+sudo usermod -aG audio,video,render "$USER"
+sudo reboot
+```
 
 ---
 

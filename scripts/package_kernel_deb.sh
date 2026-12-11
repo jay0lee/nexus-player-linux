@@ -7,7 +7,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 KDIR="$ROOT_DIR/build/linux-6.18.67"
 KREL="$(cat "$KDIR/include/config/kernel.release")"
 PKG_NAME="linux-image-${KREL}"
-PKG_VER="6.18.67-1"
+PKG_VER="6.18.67-2"
 STAGE="$ROOT_DIR/build/deb-stage/${PKG_NAME}_${PKG_VER}_amd64"
 
 echo "Staging Debian package ${PKG_NAME} (${PKG_VER}) for kernel release ${KREL}..."
@@ -42,7 +42,8 @@ Description: Mainline Linux ${KREL} LTS for ASUS/Google Nexus Player (fugu)
  modules for Intel Atom Z3560 (Moorefield) booting via U-Boot SFI -> ACPI.
  Includes Moorefield 500-1833 MHz intel_pstate scaling, coretemp die thermal
  monitoring, DWC3 Micro-USB composite gadget, Broadcom BCM4354 Wi-Fi/BT,
- KVM-Intel, WireGuard, nftables/iptables, BNEP, FUSE, OverlayFS, and USB OTG.
+ modular ALSA sound (snd-pcm, snd-usb-audio), KVM-Intel, WireGuard,
+ nftables/iptables, BNEP, FUSE, OverlayFS, and USB OTG.
 EOF
 
 cat > "$STAGE/DEBIAN/postinst" << EOF

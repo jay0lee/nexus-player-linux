@@ -7,9 +7,10 @@
 #   - fugu-uboot-standalone-oss.img  (or fugu-uboot-standalone.img)
 #   - initrd-ubuntu-fugu-oss.cpio.gz (or initrd-ubuntu-fugu.cpio.gz)
 #   - vmlinuz-6.18.67-fugu
-#   - linux-image-6.18.67-fugu_6.18.67-1_amd64.deb
+#   - linux-image-6.18.67-fugu_6.18.67-2_amd64.deb (or linux-image-6.18.67-fugu_*.deb)
 #
 # Optional:
+#   - fugu-graphics-audio_1.2.0_amd64.deb (or fugu-graphics-audio_*.deb)
 #   - BRCM_DIR=./brcm-firmware  (user-extracted Broadcom BCM4354 Wi-Fi/BT firmware)
 #   - UBUNTU_TARBALL=./ubuntu-base-26.04-base-amd64.tar.gz
 set -euo pipefail
@@ -26,9 +27,13 @@ BASE_INITRD="$DIST_DIR/initrd-ubuntu-fugu-oss.cpio.gz"
 [ -f "$DIST_DIR/initrd-ubuntu-fugu.cpio.gz" ] && BASE_INITRD="$DIST_DIR/initrd-ubuntu-fugu.cpio.gz"
 
 VMLINUZ="$DIST_DIR/vmlinuz-6.18.67-fugu"
-KERNEL_DEB="$DIST_DIR/linux-image-6.18.67-fugu_6.18.67-1_amd64.deb"
+KERNEL_DEB="$DIST_DIR/linux-image-6.18.67-fugu_6.18.67-2_amd64.deb"
+if [ ! -f "$KERNEL_DEB" ]; then
+  KERNEL_DEB="$(ls -1 "$DIST_DIR"/linux-image-6.18.67-fugu_*_amd64.deb 2>/dev/null | sort -V | tail -n 1 || true)"
+fi
+GFX_DEB="$(ls -1 "$DIST_DIR"/fugu-graphics-audio_*_amd64.deb 2>/dev/null | sort -V | tail -n 1 || true)"
 
-for req in "$STANDALONE_IMG" "$BASE_INITRD" "$VMLINUZ" "$KERNEL_DEB" "$UBUNTU_TARBALL"; do
+for req in "$STANDALONE_IMG" "$BASE_INITRD" "$VMLINUZ" "${KERNEL_DEB:-$DIST_DIR/linux-image-6.18.67-fugu_6.18.67-2_amd64.deb}" "$UBUNTU_TARBALL"; do
   if [ ! -f "$req" ]; then
     echo "ERROR: Missing required file: $req" >&2
     exit 1
@@ -54,7 +59,10 @@ echo "=== [3/5] Formatting /dev/block/mmcblk0p11 (5.8 GiB ext4) and extracting U
 adb push "$UBUNTU_TARBALL" /tmp/ubuntu-base.tar.gz
 adb push "$VMLINUZ" /tmp/vmlinuz
 adb push "$FINAL_INITRD" /tmp/initrd.img
-adb push "$KERNEL_DEB" /tmp/linux-image-6.18.67-fugu_6.18.67-1_amd64.deb
+adb push "$KERNEL_DEB" /tmp/linux-image-6.18.67-fugu.deb
+if [ -n "$GFX_DEB" ] && [ -f "$GFX_DEB" ]; then
+  adb push "$GFX_DEB" /tmp/fugu-graphics-audio.deb
+fi
 adb push "$STANDALONE_IMG" /tmp/fugu-uboot-standalone.img
 
 adb shell '
@@ -67,7 +75,8 @@ tar -xzf /tmp/ubuntu-base.tar.gz -C /mnt/ubuntu
 mkdir -p /mnt/ubuntu/boot /mnt/ubuntu/root /mnt/ubuntu/lib/firmware/brcm /mnt/ubuntu/usr/local/sbin
 cp /tmp/vmlinuz /mnt/ubuntu/boot/vmlinuz
 cp /tmp/initrd.img /mnt/ubuntu/boot/initrd.img
-cp /tmp/linux-image-6.18.67-fugu_6.18.67-1_amd64.deb /mnt/ubuntu/root/
+cp /tmp/linux-image-6.18.67-fugu.deb /mnt/ubuntu/root/
+[ -f /tmp/fugu-graphics-audio.deb ] && cp /tmp/fugu-graphics-audio.deb /mnt/ubuntu/root/ || true
 '
 
 if [ -d "$BRCM_DIR" ] && [ -n "$(ls -A "$BRCM_DIR" 2>/dev/null)" ]; then
@@ -149,15 +158,18 @@ if ! ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "=== [2/4] Installing Ubuntu 26.04 server packages & kernel .deb ==="
+echo "=== [2/4] Installing Ubuntu 26.04 packages, kernel & graphics/audio .debs ==="
 export DEBIAN_FRONTEND=noninteractive
-dpkg -i /root/linux-image-6.18.67-fugu_6.18.67-1_amd64.deb || true
+dpkg -i /root/linux-image-6.18.67-fugu*.deb || true
+if [ -f /root/fugu-graphics-audio.deb ]; then
+  dpkg -i /root/fugu-graphics-audio.deb || true
+fi
 apt-get update
 apt-get install -y --no-install-recommends \
   systemd systemd-sysv dbus udev kmod initramfs-tools \
   openssh-server sudo locales ca-certificates curl \
   iproute2 iputils-ping iw wpasupplicant wireless-regdb bluez \
-  bsdextrautils nano vim-tiny htop net-tools
+  alsa-utils bsdextrautils nano vim-tiny htop net-tools
 
 echo "=== [3/4] Configuring user (fugu/fugu), ZRAM, USB gadget, cpufreq, and bootguard ==="
 echo "fugu" > /etc/hostname
@@ -166,7 +178,7 @@ cat > /etc/fstab << 'FSTAB'
 FSTAB
 
 if ! id -u fugu >/dev/null 2>&1; then
-  useradd -m -s /bin/bash -G sudo,adm,dialout,netdev fugu
+  useradd -m -s /bin/bash -G sudo,adm,dialout,netdev,audio,video,render fugu
 fi
 echo "fugu:fugu" | chpasswd
 echo "root:fugu" | chpasswd

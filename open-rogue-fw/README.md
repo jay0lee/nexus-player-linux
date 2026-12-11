@@ -3,7 +3,7 @@
 `open-rogue-fw` is a clean-room, dual MIT/GPLv2 open-source **PowerVR Series6 / Series6XT ("Rogue")** GPU and Intel Moorefield display acceleration stack consisting of:
 
 1. **Bare-Metal META2 (`MTP218`) GPU Firmware (`firmware/`):** Open-source microcontroller firmware (`4.3 KiB` `.ldr` / `12 KiB` mainline `v3` `.fw`) written in standard 32-bit META 2.1 assembly and C (`-mmetac=2.1 -mno-minim`).
-2. **Mainline Linux `6.18+` Atomic KMS + `PSB_GTT` + 2D `TLA` Kernel Driver (`host-kmod/fugu_rgx_drm.c`, `fugu_rgx_kms.c`):** Full DRM/KMS/GEM driver (`v1.1.0`, `/dev/dri/card0` + `/dev/dri/renderD128` + `fugu_rgxdrmfb` console) replacing `simpledrm` via `aperture_remove_conflicting_devices()`. Simultaneously maps every `drm_gem_shmem` buffer into **both** the PowerVR `G6430` 40-bit BIF MMU (`0x80_00000000+`) and Intel Moorefield's `PSB_GTT` Display MMU (`BGSM = 0x3ff80000`) for zero-copy `60 Hz` VSync page-flipping (`DSPBSURF` `0x7119C`), Moorefield's dedicated `64x64` `ARGB8888` Hardware Cursor Plane (`CURBCNTR` `0x700C0`), and hardware PCI-MSI VBlank interrupts (`IRQ 110`).
+2. **Mainline Linux `6.18+` Atomic KMS + `PSB_GTT` + HDMI Audio + 2D `TLA` Kernel Driver (`host-kmod/fugu_rgx_drm.c`, `fugu_rgx_kms.c`, `fugu_hdmi_audio.c`):** Full DRM/KMS/GEM + ALSA driver (`v1.2.0`, `/dev/dri/card0` + `/dev/dri/renderD128` + `fugu_rgxdrmfb` console + ALSA `FuguHDMI` `pcmC0D0p`) replacing `simpledrm` via `aperture_remove_conflicting_devices()`. Simultaneously maps every `drm_gem_shmem` buffer into **both** the PowerVR `G6430` 40-bit BIF MMU (`0x80_00000000+`) and Intel Moorefield's `PSB_GTT` Display MMU (`BGSM = 0x3ff80000`) for zero-copy `60 Hz` VSync page-flipping (`DSPBSURF` `0x7119C`), Moorefield's dedicated `64x64` `ARGB8888` Hardware Cursor Plane (`CURBCNTR` `0x700C0`), **4-descriptor DMA HDMI Audio (`HAD v1` @ `0x69000`, `32–192 kHz` 2–8ch LPCM, zero firmware blobs)**, and hardware PCI-MSI VBlank + audio buffer-done interrupts (`IRQ 110`).
 3. **Clean-Room Xorg `21.1+` Atomic KMS + `EXA` 2D Driver (`xorg-driver-fugu/fugu_drv.so` `v1.1.0`):** Binds natively via Xorg `PlatformProbe`/`PciProbe` (`8086:1480`) to `/dev/dri/card0`, driving double-buffered `PSB_GTT` VSync page-flips, Moorefield's `64x64` `ARGB8888` hardware cursor (`drmModeSetCursor` / `drmModeMoveCursor` for both ARGB Xcursor and 2-color core X11 cursors), and batched PowerVR `G6430` `TLA` 2D acceleration (`Solid`, `Copy`, 4-way overlap-safe `Scroll`, all 16 `GX*` ROP4s, and bounded WB-cached CPU fallbacks). Also runs standard **Wayland** compositors (`labwc` / `wlroots` DRM backend, `Xwayland`, `foot`) and generic Xorg `modesetting` out of the box.
 4. **1080p Silicon Verification, KMS Page-Flip & Live Demo Suite (`tools/`):**
    - `fugu_2d_bench`: Pixel-exactness validator (`2,073,600` pixels + 4-way overlapping scrolls) and `1920x1080` throughput benchmark.
@@ -77,6 +77,7 @@ open-rogue-fw/
 │   ├── fugu_rgx_drv.h              # Shared driver state & Moorefield VDC / PSB_GTT register defs
 │   ├── fugu_rgx_drm.c              # Persistent Linux 6.18+ DRM/GEM + unified BIF/GTT + 2D TLA driver
 │   ├── fugu_rgx_kms.c              # Atomic KMS CRTC, Primary & 64x64 Cursor planes, PCI-MSI VBlank IRQ
+│   ├── fugu_hdmi_audio.c           # Moorefield HAD v1 (0x69000) 4-ring-buffer ALSA PCM HDMI audio driver
 │   ├── moorefield_pwr.c/.h         # Intel Moorefield P-Unit IOSF-MBI & GFX_WRAPPER power driver
 │   ├── fugu_rgx_probe.c            # Read-only hardware & META Slave Port non-destructive probe
 │   └── fugu_rgx_fwtest.c           # Self-contained cold-boot, KCCB & 64x64 2D TLA test harness
@@ -89,6 +90,7 @@ open-rogue-fw/
 ├── xorg-driver-fugu/
 │   ├── Makefile                    # Xorg 21.1+ Atomic KMS + EXA video driver build & installer
 │   ├── 20-fugu-rgx.conf            # Xorg OutputClass / Device configuration (PCI 8086:1480, card0)
+│   ├── asound-fugu.conf            # Default ALSA plug config (/etc/asound.conf -> FuguHDMI S24_LE)
 │   ├── fugu-gui                    # Launcher for X11 Openbox, 60 FPS Demo, or Wayland (labwc + foot)
 │   └── src/fugu_drv.c              # Clean-room Xorg KMS + 64x64 HW Cursor + EXA 2D driver (v1.1.0)
 └── scripts/

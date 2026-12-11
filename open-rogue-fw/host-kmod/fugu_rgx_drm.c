@@ -1385,8 +1385,16 @@ static int fugu_rgx_pci_probe(struct pci_dev *pdev,
 	if (ret)
 		goto err_kms_fini;
 
-	if (enable_kms)
+	if (enable_kms) {
 		drm_client_setup(&fdev->drm, NULL);
+		if (fdev->irq_registered) {
+			int aud_ret = fugu_hdmi_audio_init(fdev);
+
+			if (aud_ret)
+				dev_warn(&pdev->dev,
+					 "HDMI audio init skipped (%d)\n", aud_ret);
+		}
+	}
 
 	dev_info(&pdev->dev,
 		 "Moorefield KMS=%d + PowerVR G6430 2D ready (CORE=0x%08x_%08x GTT@0x%llx stolen@0x%llx pipe=%u irq=%d)\n",
@@ -1410,6 +1418,7 @@ static void fugu_rgx_pci_remove(struct pci_dev *pdev)
 {
 	struct fugu_rgx_device *fdev = pci_get_drvdata(pdev);
 
+	fugu_hdmi_audio_fini(fdev);
 	drm_dev_unregister(&fdev->drm);
 	if (enable_kms) {
 		drm_atomic_helper_shutdown(&fdev->drm);
@@ -1425,6 +1434,7 @@ static void fugu_rgx_pci_shutdown(struct pci_dev *pdev)
 
 	if (!fdev)
 		return;
+	fugu_hdmi_audio_fini(fdev);
 	if (enable_kms) {
 		drm_atomic_helper_shutdown(&fdev->drm);
 		fugu_kms_fini(fdev);

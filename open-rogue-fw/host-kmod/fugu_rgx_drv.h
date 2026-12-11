@@ -27,7 +27,7 @@
 #define DRIVER_NAME                 "fugu_rgx"
 #define DRIVER_DESC                 "Open-Source Moorefield KMS + PowerVR G6430 2D DRM Driver"
 #define DRIVER_MAJOR                1
-#define DRIVER_MINOR                1
+#define DRIVER_MINOR                2
 #define DRIVER_PATCHLEVEL           0
 
 /* PCI config registers for Intel Moorefield Stolen Memory & GTT */
@@ -46,6 +46,7 @@
 #define MRFLD_VBLANK(p)             (0x060000U + (u32)(p) * 0x1000U + 0x10U)
 #define MRFLD_VSYNC(p)              (0x060000U + (u32)(p) * 0x1000U + 0x14U)
 #define MRFLD_HDMIB                 0x061140U
+#define MRFLD_HDMIB_AUDIO_ENABLE    BIT(6)
 #define MRFLD_HDMIB_ENABLE          BIT(31)
 
 #define MRFLD_PIPE_BASE(p)          (0x070000U + (u32)(p) * 0x1000U)
@@ -60,12 +61,16 @@
 #define MRFLD_DSP_SURF_OFF          0x019CU
 #define MRFLD_DSP_TILEOFF_OFF       0x01A4U
 
-#define MRFLD_PIPECONF_ENABLE       BIT(31)
-#define MRFLD_PIPE_VBLANK_STATUS    BIT(1)
-#define MRFLD_PIPE_VBLANK_ENABLE    BIT(17)
-#define MRFLD_VDC_PIPEA_IRQ         BIT(5)
-#define MRFLD_VDC_PIPEB_IRQ         BIT(4)
-#define MRFLD_VDC_PIPEC_IRQ         BIT(3)
+#define MRFLD_PIPECONF_ENABLE            BIT(31)
+#define MRFLD_PIPE_VBLANK_STATUS         BIT(1)
+#define MRFLD_PIPE_AUDIO_UNDERRUN_STATUS BIT(10)
+#define MRFLD_PIPE_AUDIO_BUFDONE_STATUS  BIT(11)
+#define MRFLD_PIPE_VBLANK_ENABLE         BIT(17)
+#define MRFLD_PIPE_AUDIO_UNDERRUN_ENABLE BIT(26)
+#define MRFLD_PIPE_AUDIO_BUFDONE_ENABLE  BIT(27)
+#define MRFLD_VDC_PIPEA_IRQ              BIT(5)
+#define MRFLD_VDC_PIPEB_IRQ              BIT(4)
+#define MRFLD_VDC_PIPEC_IRQ              BIT(3)
 
 #define MRFLD_DISPPLANE_ENABLE      BIT(31)
 #define MRFLD_DISPPLANE_RGB565      (0x5U << 26)
@@ -176,6 +181,8 @@ struct fugu_rgx_device {
 	u32 vdc_irq_mask;
 	atomic_t vblank_irqs;
 	bool vblank_enabled;
+	bool audio_irq_enabled;
+	struct fugu_hdmi_audio *hdmi_audio;
 	struct drm_pending_vblank_event *pending_vblank_event;
 	struct hrtimer vblank_fallback_timer;
 
@@ -196,5 +203,10 @@ void fugu_gtt_unmap_pages_locked(struct fugu_rgx_device *fdev, u32 start_page,
 
 int fugu_kms_init(struct fugu_rgx_device *fdev);
 void fugu_kms_fini(struct fugu_rgx_device *fdev);
+void fugu_kms_set_audio_irq(struct fugu_rgx_device *fdev, bool enable);
+
+int fugu_hdmi_audio_init(struct fugu_rgx_device *fdev);
+void fugu_hdmi_audio_fini(struct fugu_rgx_device *fdev);
+void fugu_hdmi_audio_irq(struct fugu_rgx_device *fdev, u32 pipe_stat);
 
 #endif /* FUGU_RGX_DRV_H */

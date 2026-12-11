@@ -1,6 +1,6 @@
 # Mainline Linux & Ubuntu 26.04 LTS on the ASUS/Google Nexus Player (`fugu`)
 
-Turn a 2014 **ASUS/Google Nexus Player (`fugu`)** into a quiet, fanless **mainline Linux (`6.18.67` LTS `x86_64`) + Ubuntu 26.04 LTS (`amd64`)** PC or home server — booting standalone from internal storage with **1080p@60Hz HDMI graphics (Wayland & X11)**, Wi-Fi, Bluetooth, and single-cable Micro-USB administration.
+Turn a 2014 **ASUS/Google Nexus Player (`fugu`)** into a quiet, fanless **mainline Linux (`6.18.67` LTS `x86_64`) + Ubuntu 26.04 LTS (`amd64`)** PC or home server — booting standalone from internal storage with **1080p@60Hz HDMI graphics (Wayland & X11)**, **HDMI audio**, Wi-Fi, Bluetooth, and single-cable Micro-USB administration.
 
 Instead of being stuck on Android 8.0 and a 2014 Linux 3.10 kernel, this project lets the Nexus Player boot modern mainline `x86_64` Linux kernels and install standard Ubuntu `amd64` packages directly with `apt`.
 
@@ -11,7 +11,7 @@ Instead of being stuck on Android 8.0 and a 2014 Linux 3.10 kernel, this project
 ## What Works
 
 - **Modern Ubuntu 26.04 LTS (`amd64`) on Mainline Linux `6.18.67`:** Full 64-bit Ubuntu userspace running natively on the quad-core Intel Atom Z3560, with standard `.deb` kernel packaging.
-- **1080p@60Hz HDMI Desktop (Wayland & X11):** Open-source PowerVR `G6430` GPU firmware and Linux graphics driver providing tear-free `60 Hz` HDMI output, a hardware mouse cursor, hardware-accelerated 2D graphics, and your choice of **Wayland** (`labwc` + `foot` + `Xwayland`) or **X11** (`Xorg` + `Openbox`).
+- **1080p@60Hz HDMI Desktop & Audio (Wayland & X11):** Open-source PowerVR `G6430` GPU firmware and Linux display/audio driver providing tear-free `60 Hz` HDMI output, **multi-channel 32–192 kHz ALSA HDMI audio**, a hardware mouse cursor, hardware-accelerated 2D graphics, and your choice of **Wayland** (`labwc` + `foot` + `Xwayland`) or **X11** (`Xorg` + `Openbox`).
 - **Standalone Boot & Hands-Free Reboot:** Boots straight from the internal `8 GiB` eMMC on power-on, supports unattended `sudo reboot`, and automatically falls back to recovery if a bad kernel update fails to boot.
 - **Full CPU Performance & Thermals:** Scales all 4 cores smoothly from `500 MHz` (`~37°C` idle) up to `1.833 GHz` (`~55°C` under full load) with live die temperature monitoring.
 - **Single-Cable Micro-USB Access:** Plugging a Micro-USB cable into another computer exposes both a fast USB Ethernet interface (`~40 MB/s`) for SSH and a USB serial console — handy when running without a keyboard or monitor.
@@ -34,7 +34,7 @@ Instead of being stuck on Android 8.0 and a 2014 Linux 3.10 kernel, this project
 | **Micro-USB Port** | USB 2.0 Device (Gadget) | **Working** | Simultaneous USB Ethernet (SSH) + USB Serial console |
 | **Bottom Button & RTC** | Pairing button & CMOS RTC | **Working** | Exposed as standard Linux input key and RTC |
 | **HDMI-CEC / Front LED** | ITE `IT8566` MCU | **Detected** | Visible on I2C; no Linux CEC/LED driver yet |
-| **HDMI Audio** | Intel SST Audio DSP | **Not Supported** | No mainline Linux driver or topology available |
+| **HDMI Audio** | Moorefield Display HDMI Audio (`HAD`) | **Working** | Standard ALSA sound card (`FuguHDMI`, 2–8ch `32–192 kHz` PCM, zero firmware blobs needed) |
 
 ---
 

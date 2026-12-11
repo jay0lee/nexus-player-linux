@@ -18,6 +18,7 @@ install: fugu_drv.so
 	install -m 0644 fugu_drv.so $(DESTDIR)$(MODULEDIR)/fugu_drv.so
 	install -d $(DESTDIR)/etc/X11/xorg.conf.d
 	install -m 0644 20-fugu-rgx.conf $(DESTDIR)/etc/X11/xorg.conf.d/20-fugu-rgx.conf
+	install -m 0644 asound-fugu.conf $(DESTDIR)/etc/asound.conf
 	install -d $(DESTDIR)/usr/local/bin
 	install -m 0755 fugu-gui $(DESTDIR)/usr/local/bin/fugu-gui
 

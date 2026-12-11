@@ -375,6 +375,7 @@ int main(int argc, char **argv)
 	XMapWindow(dpy, win);
 
 	gc = XCreateGC(dpy, win, 0, NULL);
+	XSetGraphicsExposures(dpy, gc, False);
 	gcv.function = GXxor;
 	gcv.foreground = 0x001B4332U;
 	xor_gc1 = XCreateGC(dpy, win, GCFunction | GCForeground, &gcv);
@@ -560,7 +561,7 @@ int main(int argc, char **argv)
 			XWarpPointer(dpy, None, root, 0, 0, 0, 0, cx, cy);
 		}
 
-		XSync(dpy, False);
+		XSync(dpy, True);
 
 		frames_since_stat++;
 		frame_no++;

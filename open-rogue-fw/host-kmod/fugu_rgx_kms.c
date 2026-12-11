@@ -155,7 +155,7 @@ static void fugu_deliver_vblank_event(struct fugu_rgx_device *fdev)
 static irqreturn_t fugu_rgx_irq_handler(int irq, void *arg)
 {
 	struct fugu_rgx_device *fdev = arg;
-	u32 vdc_stat, pipe_bit;
+	u32 vdc_stat, pipe_bit, aud_stat = 0;
 	bool vbl_fired = false;
 	unsigned long flags;
 
@@ -179,6 +179,8 @@ static irqreturn_t fugu_rgx_irq_handler(int irq, void *arg)
 
 		if (pstat & MRFLD_PIPE_VBLANK_STATUS)
 			vbl_fired = true;
+		aud_stat = pstat & (MRFLD_PIPE_AUDIO_BUFDONE_STATUS |
+				    MRFLD_PIPE_AUDIO_UNDERRUN_STATUS);
 	}
 
 	if (vdc_stat & PSB_IRQ_RGX_FLAG)
@@ -193,6 +195,8 @@ static irqreturn_t fugu_rgx_irq_handler(int irq, void *arg)
 		atomic_inc(&fdev->vblank_irqs);
 		fugu_deliver_vblank_event(fdev);
 	}
+	if (aud_stat)
+		fugu_hdmi_audio_irq(fdev, aud_stat);
 
 	return IRQ_HANDLED;
 }
@@ -231,7 +235,7 @@ static int fugu_crtc_enable_vblank(struct drm_crtc *crtc)
 	spin_lock_irqsave(&fdev->irq_lock, flags);
 	fdev->vblank_enabled = true;
 
-	pstat = readl(fdev->vdc + stat_reg);
+	pstat = readl(fdev->vdc + stat_reg) & 0xFFFF0000U;
 	pstat |= MRFLD_PIPE_VBLANK_ENABLE | MRFLD_PIPE_VBLANK_STATUS;
 	writel(pstat, fdev->vdc + stat_reg);
 	(void)readl(fdev->vdc + stat_reg);
@@ -261,11 +265,46 @@ static void fugu_crtc_disable_vblank(struct drm_crtc *crtc)
 	spin_lock_irqsave(&fdev->irq_lock, flags);
 	fdev->vblank_enabled = false;
 
-	pstat = readl(fdev->vdc + stat_reg);
+	pstat = readl(fdev->vdc + stat_reg) & 0xFFFF0000U;
 	pstat &= ~MRFLD_PIPE_VBLANK_ENABLE;
 	writel(pstat, fdev->vdc + stat_reg);
 
-	fdev->vdc_irq_mask &= ~pipe_bit;
+	if (!fdev->audio_irq_enabled)
+		fdev->vdc_irq_mask &= ~pipe_bit;
+	writel(~fdev->vdc_irq_mask, fdev->vdc + PSB_INT_MASK_R);
+	writel(fdev->vdc_irq_mask, fdev->vdc + PSB_INT_ENABLE_R);
+	(void)readl(fdev->vdc + PSB_INT_ENABLE_R);
+	spin_unlock_irqrestore(&fdev->irq_lock, flags);
+}
+
+void fugu_kms_set_audio_irq(struct fugu_rgx_device *fdev, bool enable)
+{
+	u32 pipe = (fdev->active_vdc_pipe <= 2U) ? fdev->active_vdc_pipe : 1U;
+	u32 stat_reg = MRFLD_PIPE_BASE(pipe) + MRFLD_PIPE_STAT_OFF;
+	u32 pipe_bit = fugu_pipe_vdc_irq_bit(pipe);
+	unsigned long flags;
+	u32 pstat;
+
+	if (!fdev->vdc)
+		return;
+
+	spin_lock_irqsave(&fdev->irq_lock, flags);
+	fdev->audio_irq_enabled = enable;
+
+	pstat = readl(fdev->vdc + stat_reg) & 0xFFFF0000U;
+	if (enable) {
+		pstat |= MRFLD_PIPE_AUDIO_BUFDONE_ENABLE |
+			 MRFLD_PIPE_AUDIO_UNDERRUN_ENABLE |
+			 MRFLD_PIPE_AUDIO_BUFDONE_STATUS |
+			 MRFLD_PIPE_AUDIO_UNDERRUN_STATUS;
+		fdev->vdc_irq_mask |= pipe_bit;
+	} else {
+		pstat &= ~(MRFLD_PIPE_AUDIO_BUFDONE_ENABLE |
+			   MRFLD_PIPE_AUDIO_UNDERRUN_ENABLE);
+		if (!fdev->vblank_enabled)
+			fdev->vdc_irq_mask &= ~pipe_bit;
+	}
+	writel(pstat, fdev->vdc + stat_reg);
 	writel(~fdev->vdc_irq_mask, fdev->vdc + PSB_INT_MASK_R);
 	writel(fdev->vdc_irq_mask, fdev->vdc + PSB_INT_ENABLE_R);
 	(void)readl(fdev->vdc + PSB_INT_ENABLE_R);
@@ -519,9 +558,13 @@ static void fugu_crtc_atomic_enable(struct drm_crtc *crtc,
 	struct fugu_rgx_device *fdev = to_fugu_dev(crtc->dev);
 
 	(void)state;
-	if (fdev->saved_hdmib)
-		writel(fdev->saved_hdmib | MRFLD_HDMIB_ENABLE,
-		       fdev->vdc + MRFLD_HDMIB);
+	if (fdev->saved_hdmib) {
+		u32 hdmib = fdev->saved_hdmib | MRFLD_HDMIB_ENABLE;
+
+		if (READ_ONCE(fdev->audio_irq_enabled))
+			hdmib |= MRFLD_HDMIB_AUDIO_ENABLE;
+		writel(hdmib, fdev->vdc + MRFLD_HDMIB);
+	}
 	drm_crtc_vblank_on(crtc);
 }
 

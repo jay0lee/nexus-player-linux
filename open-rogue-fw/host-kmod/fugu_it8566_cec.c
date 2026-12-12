@@ -178,26 +178,34 @@ static void it8566_cec_tx_worker(struct work_struct *work)
 		return;
 	}
 
-	/* 1. Check current MCU bus state before writing */
-	ret = it8566_read_status(cec, &status);
-	if (ret < 0) {
-		cec->tx_err_count++;
+	/* Wait briefly if MCU is mid-RX/TX before starting a new frame */
+	for (poll_cnt = 0; poll_cnt < 10U; poll_cnt++) {
+		ret = it8566_read_status(cec, &status);
+		if (ret < 0) {
+			cec->tx_err_count++;
+			mutex_unlock(&cec->i2c_lock);
+			dev_err(&cec->client->dev, "TX pre-status I2C error: %d\n", ret);
+			cec_transmit_attempt_done(cec->adap, CEC_TX_STATUS_ERROR);
+			return;
+		}
+		if (!(status & (IT8566_STAT_RX_BUSY | IT8566_STAT_TX_BUSY)))
+			break;
 		mutex_unlock(&cec->i2c_lock);
-		dev_err(&cec->client->dev, "TX pre-status I2C error: %d\n", ret);
-		cec_transmit_attempt_done(cec->adap, CEC_TX_STATUS_ERROR);
-		return;
+		usleep_range(5000, 6000);
+		mutex_lock(&cec->i2c_lock);
 	}
 
-	if (status & IT8566_STAT_RX_BUSY) {
+	if (status & (IT8566_STAT_RX_BUSY | IT8566_STAT_TX_BUSY)) {
 		mutex_unlock(&cec->i2c_lock);
 		cec_transmit_attempt_done(cec->adap, CEC_TX_STATUS_ARB_LOST);
 		return;
 	}
 	if (status & IT8566_STAT_BUS_ERR) {
-		cec->tx_err_count++;
-		mutex_unlock(&cec->i2c_lock);
-		cec_transmit_attempt_done(cec->adap, CEC_TX_STATUS_ERROR);
-		return;
+		/*
+		 * Note: A sticky BUS_ERR from a previous transfer clears once
+		 * a new TX begins; do not blindly abort before attempting TX.
+		 */
+		dev_dbg(&cec->client->dev, "Pre-TX status=0x%02x (continuing)\n", status);
 	}
 
 	/*
@@ -221,12 +229,14 @@ static void it8566_cec_tx_worker(struct work_struct *work)
 	/*
 	 * 3. Poll status until IT8566 finishes transmitting on the CEC wire.
 	 *    One CEC frame takes ~28.5 ms (1-byte poll) up to ~400 ms (16 bytes).
+	 *    Check at 10 ms intervals after an initial 25 ms wait so we don't
+	 *    miss fast completion or overlap with the peer's immediate reply.
 	 */
-	for (poll_cnt = 0; poll_cnt < IT8566_TX_POLL_RETRIES; poll_cnt++) {
-		mutex_unlock(&cec->i2c_lock);
-		usleep_range(20000, 21000);
-		mutex_lock(&cec->i2c_lock);
+	mutex_unlock(&cec->i2c_lock);
+	usleep_range(25000, 26000);
+	mutex_lock(&cec->i2c_lock);
 
+	for (poll_cnt = 0; poll_cnt < IT8566_TX_POLL_RETRIES; poll_cnt++) {
 		ret = it8566_read_status(cec, &status);
 		if (ret < 0) {
 			status = IT8566_STAT_BUS_ERR;
@@ -234,6 +244,9 @@ static void it8566_cec_tx_worker(struct work_struct *work)
 		}
 		if (!(status & IT8566_STAT_TX_BUSY))
 			break;
+		mutex_unlock(&cec->i2c_lock);
+		usleep_range(10000, 11000);
+		mutex_lock(&cec->i2c_lock);
 	}
 
 	/* 4. Translate IT8566 status bits to Linux Media CEC TX result */
@@ -244,8 +257,14 @@ static void it8566_cec_tx_worker(struct work_struct *work)
 		cec->tx_err_count++;
 		tx_result = CEC_TX_STATUS_ARB_LOST;
 	} else if (status & IT8566_STAT_BUS_ERR) {
+		/*
+		 * IT8566 sets BUS_ERR when the CEC wire is busy (e.g. peer TV
+		 * sent a concurrent POLL/reply right after our POLL). Report
+		 * ARB_LOST so the Linux CEC core retries after signal-free time
+		 * instead of hard-failing the frame.
+		 */
 		cec->tx_err_count++;
-		tx_result = CEC_TX_STATUS_ERROR;
+		tx_result = CEC_TX_STATUS_ARB_LOST;
 	} else if ((!is_broadcast && nak) || (is_broadcast && !nak)) {
 		/*
 		 * Per CEC 1.4 spec & ASUS IT8566 firmware:
@@ -260,6 +279,8 @@ static void it8566_cec_tx_worker(struct work_struct *work)
 	}
 
 	mutex_unlock(&cec->i2c_lock);
+	/* Give IT8566 MCU >= 12 ms inter-frame recovery before next TX */
+	usleep_range(12000, 14000);
 	cec_transmit_attempt_done(cec->adap, tx_result);
 }
 

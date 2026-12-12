@@ -778,6 +778,14 @@ int fugu_kms_init(struct fugu_rgx_device *fdev)
 		cec_fill_conn_info_from_drm(&conn_info, &fdev->connector);
 		fdev->cec_notifier = cec_notifier_conn_register(&fdev->pdev->dev,
 								NULL, &conn_info);
+		/*
+		 * Publish default HDMI physical address (1.0.0.0) when DDC EDID
+		 * is not wired in KMS so /dev/cec0 is immediately configured
+		 * with valid Connector Info + PA at boot (users can still
+		 * override via cec-ctl --phys-addr=...).
+		 */
+		if (fdev->cec_notifier)
+			cec_notifier_set_phys_addr(fdev->cec_notifier, 0x1000);
 	}
 
 	ret = drm_vblank_init(drm, 1);

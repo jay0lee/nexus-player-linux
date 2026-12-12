@@ -15,7 +15,7 @@ Instead of being stuck on Android 8.0 and a 2014 Linux 3.10 kernel, this project
 - **Standalone Boot & Recovery:** Boots directly from internal `8 GiB` storage, supports normal `sudo reboot`, and automatically falls back to recovery if a bad kernel fails to boot.
 - **Full CPU Performance & Thermals:** All 4 Atom cores scale smoothly from `500 MHz` (`~37°C` idle) to `1.83 GHz` (`~55°C` under load) with temperature monitoring.
 - **Single-Cable Micro-USB Access:** Plugging into another computer provides USB Ethernet (SSH) and a serial console — handy for headless setups.
-- **Standard `x86_64` Features:** 5 GHz Wi-Fi, Bluetooth 4.1, Intel VT-x (`/dev/kvm`), hardware AES encryption, WireGuard, Docker, and ZRAM swap.
+- **Standard `x86_64` & Living-Room Features:** 5 GHz Wi-Fi, Bluetooth 4.1, **HDMI-CEC** (`/dev/cec0` TV control & remote keys), **front white LED** control, Intel VT-x (`/dev/kvm`), hardware AES encryption, WireGuard, Docker, and ZRAM swap.
 
 ---
 
@@ -34,8 +34,8 @@ Instead of being stuck on Android 8.0 and a 2014 Linux 3.10 kernel, this project
 | **Bluetooth 4.1** | Broadcom `BCM4354` | **Working** | Uses firmware extracted from your stock Android backup |
 | **Micro-USB Port** | USB 2.0 Device (Gadget) | **Working** | Simultaneous USB Ethernet (SSH) + serial console |
 | **Bottom Button & RTC** | Pairing button & CMOS clock | **Working** | Standard Linux input key and RTC |
-| **Front White LED** | Intel Shady Cove PMIC (`fugu_led`) | **Implemented** | Linux LED class (`/sys/class/leds/fugu:white:status`), brightness, triggers & breathing effects *(pending HW test)* |
-| **HDMI-CEC** | ITE `IT8566` MCU (`fugu_it8566_cec`) | **Implemented** | Standard Linux Media CEC (`/dev/cec0`) on I2C1 `0x68` + GPIO 55 IRQ *(pending HW test)* |
+| **Front White LED** | Intel Shady Cove PMIC | **Working** | Standard Linux LED (`/sys/class/leds/fugu:white:status`), brightness, triggers & breathing effects |
+| **HDMI-CEC** | ITE `IT8566` MCU | **Working** | Standard Linux `/dev/cec0` & TV remote support (`cec-ctl`, `libcec`, Kodi) |
 
 ---
 

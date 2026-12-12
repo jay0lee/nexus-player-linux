@@ -53,6 +53,7 @@ After installing the base system, you can run it headless (`~100 MiB` idle RAM) 
 - **Labwc (Wayland)** *(recommended — `~165 MiB` idle RAM)*
 - **Minimal Lubuntu / LXQt (X11)**
 - **Minimal Xubuntu / XFCE (X11)**
+- **Ubuntu Desktop / GNOME (`ubuntu-desktop-minimal`, shown above)** *(works, though tight on `1 GiB` RAM and CPU-heavy without 3D acceleration — best treated as a showcase rather than a daily driver)*
 
 > [!NOTE]
 > **Wi-Fi/Bluetooth Firmware Not Included:** Proprietary Broadcom `BCM4354` firmware is not distributed in this repository. The [Installation Guide](docs/installation-guide.md) walks you through extracting it from your own device's stock Android backup.

@@ -183,6 +183,7 @@ struct fugu_rgx_device {
 	bool vblank_enabled;
 	bool audio_irq_enabled;
 	struct fugu_hdmi_audio *hdmi_audio;
+	struct cec_notifier *cec_notifier;
 	struct drm_pending_vblank_event *pending_vblank_event;
 	struct hrtimer vblank_fallback_timer;
 

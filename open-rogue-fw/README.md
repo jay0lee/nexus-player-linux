@@ -80,6 +80,8 @@ open-rogue-fw/
 │   ├── fugu_rgx_drm.c              # Persistent Linux 7.0 DRM/GEM + unified BIF/GTT + 2D TLA driver
 │   ├── fugu_rgx_kms.c              # Atomic KMS CRTC, Primary & 64x64 Cursor planes, PCI-MSI VBlank IRQ
 │   ├── fugu_hdmi_audio.c           # Moorefield HAD v1 (0x69000) 4-ring-buffer ALSA PCM HDMI audio driver
+│   ├── fugu_led.c                  # Shady Cove PMIC front white LED driver (/sys/class/leds/fugu:white:status)
+│   ├── fugu_it8566_cec.c           # ITE IT8566 I2C HDMI-CEC driver (/dev/cec0 + RC remote support)
 │   └── moorefield_pwr.c/.h         # Intel Moorefield P-Unit IOSF-MBI & GFX_WRAPPER power driver
 ├── tools/
 │   ├── Makefile                    # Build for userspace KMS, 2D validation & live showcase suite

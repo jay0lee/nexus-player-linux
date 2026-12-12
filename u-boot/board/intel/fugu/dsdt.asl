@@ -302,15 +302,36 @@ DefinitionBlock("dsdt.aml", "DSDT", 2, "U-BOOT", "FUGUACPI", 0x00010000)
                 }
             }
 
-            /* DesignWare I2C1 (00:08.0 - IT8566 HDMI-CEC / Front LED MCU at 0x68) */
+            /* DesignWare I2C1 (00:08.0 - IT8566 HDMI-CEC MCU at 0x68, GPIO 55 IRQ) */
             Device (I2C1)
             {
                 Name (_ADR, 0x00080000)
-                Name (_DDN, "Synopsys DesignWare I2C1 (ITE IT8566 HDMI-CEC/LED MCU)")
+                Name (_DDN, "Synopsys DesignWare I2C1 (ITE IT8566 HDMI-CEC MCU)")
                 Name (_STA, STA_VISIBLE)
                 Name (SSCN, Package () { 0x02F8, 0x037B, Zero })
                 Name (FMCN, Package () { 0x0087, 0x010A, Zero })
                 Name (HSCN, Package () { 0x0008, 0x0020, Zero })
+
+                Device (CEC0)
+                {
+                    Name (_HID, "ITE8566")
+                    Name (_DDN, "ITE IT8566 HDMI-CEC Controller")
+                    Name (_DEP, Package () { \_SB.PCI0.GPIO })
+                    Name (_STA, STA_VISIBLE)
+                    Name (RBUF, ResourceTemplate ()
+                    {
+                        I2cSerialBusV2 (0x0068, ControllerInitiated, 400000,
+                            AddressingMode7Bit, "\\_SB.PCI0.I2C1",
+                            0x00, ResourceConsumer, , Exclusive, )
+                        GpioInt (Edge, ActiveLow, Exclusive, PullUp, 0x0000,
+                            "\\_SB.PCI0.GPIO", 0x00, ResourceConsumer, , )
+                            { 55 }
+                    })
+                    Method (_CRS, 0, Serialized)
+                    {
+                        Return (RBUF)
+                    }
+                }
             }
 
             /* SCU IPC (00:13.0 - 8086:11a0) */

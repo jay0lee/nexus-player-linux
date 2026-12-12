@@ -51,6 +51,13 @@ else
 
   install -m 0644 "$KMOD_KO" "$KSTAGE/lib/modules/${KREL}/extra/fugu_rgx_drm.ko"
   strip --strip-debug "$KSTAGE/lib/modules/${KREL}/extra/fugu_rgx_drm.ko"
+  KMOD_DIR="$(dirname "$KMOD_KO")"
+  for extra_ko in fugu_led.ko fugu_it8566_cec.ko; do
+    if [ -f "$KMOD_DIR/$extra_ko" ]; then
+      install -m 0644 "$KMOD_DIR/$extra_ko" "$KSTAGE/lib/modules/${KREL}/extra/$extra_ko"
+      strip --strip-debug "$KSTAGE/lib/modules/${KREL}/extra/$extra_ko"
+    fi
+  done
 fi
 
 K_INSTALLED_KB="$(du -sk "$KSTAGE" | awk '{print $1}')"
@@ -257,6 +264,8 @@ chmod 0755 "$SSTAGE/etc/initramfs/post-update.d/zz-fugu-uboot"
 # 3. Standard systemd / udev / tmpfiles / zram-generator board configurations
 cat > "$SSTAGE/usr/lib/modules-load.d/fugu.conf" << 'EOF'
 fugu_rgx_drm
+fugu_led
+fugu_it8566_cec
 bnep
 uhid
 EOF

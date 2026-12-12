@@ -25,6 +25,7 @@
 #include <drm/drm_plane_helper.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/drm_vblank.h>
+#include <media/cec-notifier.h>
 
 #include "fugu_rgx_drv.h"
 
@@ -771,6 +772,14 @@ int fugu_kms_init(struct fugu_rgx_device *fdev)
 	drm_connector_helper_add(&fdev->connector, &fugu_connector_helper_funcs);
 	drm_connector_attach_encoder(&fdev->connector, &fdev->encoder);
 
+	{
+		struct cec_connector_info conn_info;
+
+		cec_fill_conn_info_from_drm(&conn_info, &fdev->connector);
+		fdev->cec_notifier = cec_notifier_conn_register(&fdev->pdev->dev,
+								NULL, &conn_info);
+	}
+
 	ret = drm_vblank_init(drm, 1);
 	if (ret)
 		goto err_irq;
@@ -797,6 +806,11 @@ void fugu_kms_fini(struct fugu_rgx_device *fdev)
 		writel(0U, fdev->vdc + MRFLD_PIPE_BASE(pipe) + MRFLD_DSP_SURF_OFF);
 		writel(0xFFFFFFFFU, fdev->vdc + PSB_INT_MASK_R);
 		writel(0U, fdev->vdc + PSB_INT_ENABLE_R);
+	}
+
+	if (fdev->cec_notifier) {
+		cec_notifier_conn_unregister(fdev->cec_notifier);
+		fdev->cec_notifier = NULL;
 	}
 
 	if (fdev->irq_registered) {

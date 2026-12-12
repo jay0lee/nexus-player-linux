@@ -37,7 +37,7 @@ Every resource, IRQ, and GPIO pin in [dsdt.asl](../u-boot/board/intel/fugu/dsdt.
 - **`SDHC` (`00:01.3`, `8086:1492`) + `BRC1`/`BRC2`:** Broadcom `BCM4354` SDIO Wi-Fi host and functions 1 & 2, with `_PS0`/`_PS3` power methods toggling `GPIO.WFD3` (pin `96`) and `_DEP` ordering on `GPIO`.
 - **`DWC3` (`00:11.0`, `8086:119e`):** Synopsys DWC3 USB OTG/Gadget controller.
 - **`HSU0` (`00:04.1`) → `BTH0` (`_HID = "BCM2E95"`):** Broadcom `BCM4354` Bluetooth serdev on HSUART0 (`115200` initial baud, hardware flow control) with `_DSD` bindings for `host-wakeup-gpios` (pin `185`), `device-wakeup-gpios` (pin `184`), and `shutdown-gpios` (pin `71`).
-- **`I2C1` (`00:08.0`):** DesignWare I2C1 with Moorefield SSCN/FMCN/HSCN timing parameters (hosts the onboard ITE `IT8566` HDMI-CEC/LED MCU at `0x66`/`0x68`).
+- **`I2C1` (`00:08.0`) → `CEC0` (`_HID = "ITE8566"`):** DesignWare I2C1 with Moorefield SSCN/FMCN/HSCN timing parameters and child `ITE8566` HDMI-CEC MCU at `0x68` with falling-edge `GpioInt` on pin `55`.
 - **`GDMA` (`00:15.0`, `8086:1497`):** DesignWare DMA controller (`0xFF192000`, IRQ `32`).
 - **`GKEY` (`PRP0001` → `gpio-keys`) → `BTN0`:** Physical bottom button (GPIO `62`, active-low, `KEY_POWER`).
 

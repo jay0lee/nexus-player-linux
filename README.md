@@ -34,7 +34,8 @@ Instead of being stuck on Android 8.0 and a 2014 Linux 3.10 kernel, this project
 | **Bluetooth 4.1** | Broadcom `BCM4354` | **Working** | Uses firmware extracted from your stock Android backup |
 | **Micro-USB Port** | USB 2.0 Device (Gadget) | **Working** | Simultaneous USB Ethernet (SSH) + serial console |
 | **Bottom Button & RTC** | Pairing button & CMOS clock | **Working** | Standard Linux input key and RTC |
-| **HDMI-CEC / Front LED** | ITE `IT8566` MCU | **Detected** | Detected on I2C; no Linux driver yet |
+| **Front White LED** | Intel Shady Cove PMIC (`fugu_led`) | **Implemented** | Linux LED class (`/sys/class/leds/fugu:white:status`), brightness, triggers & breathing effects *(pending HW test)* |
+| **HDMI-CEC** | ITE `IT8566` MCU (`fugu_it8566_cec`) | **Implemented** | Standard Linux Media CEC (`/dev/cec0`) on I2C1 `0x68` + GPIO 55 IRQ *(pending HW test)* |
 
 ---
 

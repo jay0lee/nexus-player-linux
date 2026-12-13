@@ -76,8 +76,9 @@ Description: Ubuntu 26.04 Linux ${KREL} kernel & GPU/HDMI-audio modules for Nexu
  Intel Moorefield (Atom Z3560) platform support, Ubuntu AppArmor 4 LSM,
  500-1833 MHz intel_pstate scaling, DWC3 Micro-USB composite gadget,
  Broadcom BCM4354 Wi-Fi/BT, modular ALSA sound, and the clean-room Dual
- MIT/GPLv2 PowerVR G6430 Atomic KMS + 2D TLA + HAD v1 HDMI audio driver
- (fugu_rgx_drm.ko with embedded open-rogue-fw META2 firmware).
+ MIT/GPLv2 PowerVR G6430 Atomic KMS + 2D TLA + 3D/Compute (drm/imagination
+ UAPI) + HAD v1 HDMI audio driver (fugu_rgx_drm.ko with embedded
+ open-rogue-fw META2 firmware).
 EOF
 
 cat > "$KSTAGE/DEBIAN/postinst" << EOF
@@ -137,7 +138,7 @@ Depends: linux-image-${KREL} (= ${KPKG_VER})
 Maintainer: Nexus Player Mainline Linux <fugu@localhost>
 Description: Latest Ubuntu 26.04 Linux kernel for ASUS/Google Nexus Player (fugu)
  Metapackage that always depends on the latest Moorefield-patched Ubuntu 26.04
- Linux 7.0 kernel image and PowerVR G6430 KMS/2D/HDMI-audio modules.
+ Linux 7.0 kernel image and PowerVR G6430 KMS/2D/3D/Compute/HDMI-audio modules.
 EOF
 find "$MSTAGE" -type d -exec chmod 0755 {} +
 dpkg-deb -Zgzip --build --root-owner-group "$MSTAGE" \
@@ -181,22 +182,32 @@ SSTAGE="$WORK_DIR/fugu-support"
 mkdir -p \
   "$SSTAGE/DEBIAN" \
   "$SSTAGE/etc/apt/sources.list.d" \
+  "$SSTAGE/etc/environment.d" \
   "$SSTAGE/etc/initramfs-tools/conf.d" \
   "$SSTAGE/etc/kernel/postinst.d" \
   "$SSTAGE/etc/initramfs/post-update.d" \
+  "$SSTAGE/etc/modprobe.d" \
+  "$SSTAGE/etc/profile.d" \
+  "$SSTAGE/lib/firmware/powervr" \
   "$SSTAGE/usr/libexec" \
   "$SSTAGE/usr/lib/modules-load.d" \
   "$SSTAGE/usr/lib/systemd/system" \
   "$SSTAGE/usr/lib/systemd/zram-generator.conf.d" \
   "$SSTAGE/usr/lib/tmpfiles.d" \
   "$SSTAGE/usr/lib/udev/rules.d" \
+  "$SSTAGE/usr/lib/x86_64-linux-gnu/fugu" \
   "$SSTAGE/usr/local/bin" \
   "$SSTAGE/usr/share/initramfs-tools/hooks" \
   "$SSTAGE/usr/share/keyrings" \
-  "$SSTAGE/usr/share/open-rogue-fw"
+  "$SSTAGE/usr/share/open-rogue-fw" \
+  "$SSTAGE/usr/share/vulkan/icd.d"
 
-# 1. Default ALSA HDMI audio & signed APT repo
+# 1. Default ALSA HDMI audio (card 0 priority) & signed APT repo
 install -m 0644 "$ROOT_DIR/open-rogue-fw/xorg-driver-fugu/asound-fugu.conf" "$SSTAGE/etc/asound.conf"
+cat > "$SSTAGE/etc/modprobe.d/fugu-alsa.conf" << 'EOF'
+options snd_intel_sst_acpi index=2
+EOF
+chmod 0644 "$SSTAGE/etc/modprobe.d/fugu-alsa.conf"
 install -m 0644 "$ROOT_DIR/apt/fugu-archive-keyring.gpg" \
   "$SSTAGE/usr/share/keyrings/fugu-archive-keyring.gpg"
 cat > "$SSTAGE/etc/apt/sources.list.d/nexus-player-linux.list" << 'EOF'
@@ -218,6 +229,11 @@ cat > "$SSTAGE/usr/share/initramfs-tools/hooks/fugu-brcm-firmware" << 'EOF'
 for f in /lib/firmware/brcm/* /usr/lib/firmware/brcm/*; do
     if [ -f "$f" ]; then
         copy_file firmware "$f" "/lib/firmware/brcm/$(basename "$f")" || true
+    fi
+done
+for f in /lib/firmware/powervr/* /usr/lib/firmware/powervr/*; do
+    if [ -f "$f" ]; then
+        copy_file firmware "$f" "/lib/firmware/powervr/$(basename "$f")" || true
     fi
 done
 exit 0
@@ -362,11 +378,40 @@ install -m 0644 "$FW_DIR/open-rogue-fw-1.72.4.12.ldr" \
   "$SSTAGE/usr/share/open-rogue-fw/open-rogue-fw-1.72.4.12.ldr"
 install -m 0644 "$FW_DIR/rogue_1.72.4.12_v1.fw" \
   "$SSTAGE/usr/share/open-rogue-fw/rogue_1.72.4.12_v1.fw"
+install -m 0644 "$FW_DIR/rogue_1.72.4.12_v1.fw" \
+  "$SSTAGE/lib/firmware/powervr/rogue_1.72.4.12_v1.fw"
+
+# 5. PowerVR G6430 Vulkan 1.2 ICD & Zink OpenGL 3.2 / OpenGL ES 3.1 defaults
+if [ -f "$USERSPACE_DIR/libvulkan_powervr_mesa.so" ]; then
+  install -m 0644 "$USERSPACE_DIR/libvulkan_powervr_mesa.so" \
+    "$SSTAGE/usr/lib/x86_64-linux-gnu/fugu/libvulkan_powervr_mesa.so"
+  cat > "$SSTAGE/usr/share/vulkan/icd.d/fugu_powervr_icd.x86_64.json" << 'EOF'
+{
+    "ICD": {
+        "api_version": "1.2.370",
+        "library_path": "/usr/lib/x86_64-linux-gnu/fugu/libvulkan_powervr_mesa.so"
+    },
+    "file_format_version": "1.0.1"
+}
+EOF
+  chmod 0644 "$SSTAGE/usr/share/vulkan/icd.d/fugu_powervr_icd.x86_64.json"
+  cat > "$SSTAGE/etc/environment.d/50-fugu-gpu.conf" << 'EOF'
+VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/fugu_powervr_icd.x86_64.json
+MESA_LOADER_DRIVER_OVERRIDE=zink
+EOF
+  chmod 0644 "$SSTAGE/etc/environment.d/50-fugu-gpu.conf"
+  cat > "$SSTAGE/etc/profile.d/fugu-gpu.sh" << 'EOF'
+export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/fugu_powervr_icd.x86_64.json}"
+export MESA_LOADER_DRIVER_OVERRIDE="${MESA_LOADER_DRIVER_OVERRIDE:-zink}"
+EOF
+  chmod 0644 "$SSTAGE/etc/profile.d/fugu-gpu.sh"
+fi
 
 cat > "$SSTAGE/DEBIAN/conffiles" << 'EOF'
 /etc/asound.conf
 /etc/apt/sources.list.d/nexus-player-linux.list
 /etc/initramfs-tools/conf.d/fugu.conf
+/etc/modprobe.d/fugu-alsa.conf
 EOF
 
 cat > "$SSTAGE/DEBIAN/postinst" << 'EOF'
@@ -412,17 +457,19 @@ Priority: optional
 Architecture: amd64
 Installed-Size: ${S_INSTALLED_KB}
 Depends: linux-image-fugu, xserver-xorg-video-fugu, initramfs-tools, zstd, systemd-zram-generator, iw
-Recommends: alsa-utils, bluez, wpasupplicant, wireless-regdb, netplan.io, systemd-timesyncd, libdrm2
+Recommends: alsa-utils, bluez, wpasupplicant, wireless-regdb, netplan.io, systemd-timesyncd, libdrm2, libvulkan1, libegl-mesa0, libgl1-mesa-dri, libgles2
 Conflicts: fugu-graphics-audio (<< 2.0.0)
 Replaces: fugu-graphics-audio (<< 2.0.0)
 Provides: fugu-graphics-audio
 Maintainer: Nexus Player Mainline Linux <fugu@localhost>
-Description: Board support, initramfs hooks & APT repo for ASUS/Google Nexus Player
- Configures Moorefield HAD v1 HDMI ALSA audio (/etc/asound.conf), native
- Ubuntu initramfs-tools + U-Boot kernel sync hooks, systemd-zram-generator,
- USB composite gadget (ttyGS0 + usb0), udev Wi-Fi power-save tuning, cpu
- schedutil + PCI reboot tmpfiles, U-Boot watchdog bootguard clear, the signed
- Nexus Player Ubuntu 26.04 APT repository, and hardware demo utilities.
+Description: Board support, PowerVR G6430 Vulkan/Zink & APT repo for Nexus Player
+ Configures PowerVR G6430 Series 6 Vulkan 1.2 ICD & Zink OpenGL 3.2 / GLES 3.1
+ acceleration, open-rogue-fw META2 firmware (/lib/firmware/powervr), Moorefield
+ HAD v1 HDMI ALSA audio (/etc/asound.conf + card 0 index), native Ubuntu
+ initramfs-tools + U-Boot kernel sync hooks, systemd-zram-generator, USB
+ composite gadget (ttyGS0 + usb0), udev Wi-Fi power-save tuning, cpu schedutil
+ + PCI reboot tmpfiles, U-Boot watchdog bootguard clear, the signed Nexus
+ Player Ubuntu 26.04 APT repository, and 2D/3D hardware demo utilities.
 EOF
 find "$SSTAGE" -type d -exec chmod 0755 {} +
 dpkg-deb -Zgzip --build --root-owner-group "$SSTAGE" \

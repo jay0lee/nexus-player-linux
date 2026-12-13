@@ -30,8 +30,182 @@
 
 #define RGX_CR_EVENT_STATUS                 0x0130U
 #define RGX_CR_EVENT_STATUS_MMU_PAGE_FAULT  0x00000200U
+#define RGX_CR_EVENT_STATUS_PM_3D_MEM_FREE  0x00000100U
+#define RGX_CR_EVENT_STATUS_PM_OUT_OF_MEM   0x00000080U
+#define RGX_CR_EVENT_STATUS_TA_TERMINATE    0x00000040U
+#define RGX_CR_EVENT_STATUS_TA_FINISHED     0x00000020U
+#define RGX_CR_EVENT_STATUS_PIXELBE_END     0x00000008U
+#define RGX_CR_EVENT_STATUS_COMPUTE_DONE    0x00000004U
 #define RGX_CR_EVENT_STATUS_TLA_COMPLETE    0x00000001U
 #define RGX_CR_EVENT_CLEAR                  0x0138U
+
+/* Parameter Manager (PM) & Freelist registers (Series 6 G6430 verified) */
+#define RGX_CR_PM_MLIST_SP_LOAD             0x0190U
+#define RGX_CR_PM_3D_DEALLOC_RESET          0x01C8U
+#define RGX_CR_PM_LFL1_LOAD                 0x0200U
+#define RGX_CR_PM_LFL0_LOAD                 0x0208U
+#define RGX_CR_PM_LFL0_BASE                 0x0210U
+#define RGX_CR_PM_LFL1_BASE                 0x0218U
+#define RGX_CR_PM_LFL0_STACK_LO             0x0220U
+#define RGX_CR_PM_LFL0_STACK_HI             0x0224U
+#define RGX_CR_PM_LFL1_STACK                0x0230U
+#define RGX_CR_PM_MTILE_ARRAY               0x0240U
+#define RGX_CR_PM_VHEAP_TABLE               0x0248U
+#define RGX_CR_PM_HANDSHAKE0                0x0250U
+#define RGX_CR_PM_HANDSHAKE1                0x0258U
+#define RGX_CR_PM_VHEAP_STORE               0x0260U
+#define RGX_CR_PM_ALIST0_SP_LIVE            0x0270U
+#define RGX_CR_PM_ALIST_SP_LOAD_VAL         0x0278U
+#define RGX_CR_PM_ALIST1_SP_LIVE            0x0280U
+#define RGX_CR_PM_ALIST_SP_LOAD             0x0288U
+#define RGX_CR_PM_3D_START_CTL              0x0298U
+#define RGX_CR_PM_PAGE_MANAGEOP             0x02A0U
+#define RGX_CR_PM_PAGE_MANAGEOP_STATUS      0x02A8U
+#define RGX_CR_PM_CONTEXT_PB_BASE           0x02B0U
+#define RGX_CR_PM_MLIST0_SP_LIVE            0x02C0U
+#define RGX_CR_PM_MLIST_SP_LOAD_VAL         0x02C8U
+#define RGX_CR_PM_MLIST1_SP_LIVE            0x02D0U
+#define RGX_CR_PM_MLIST0_BASE               0x02D8U
+#define RGX_CR_PM_MLIST1_BASE               0x02E0U
+#define RGX_CR_PM_PARTIAL_RENDER_ENABLE     0x0338U
+#define RGX_CR_PM_LFL0_SP_LIVE              0x0348U
+#define RGX_CR_PM_LFL1_SP_LIVE              0x0350U
+#define RGX_CR_PM_UNIT_INIT_DEFAULT         0x0358U
+#define RGX_CR_PM_3D_MEM_FREE_ENABLE        0x0388U
+#define RGX_CR_PM_LFL0_PB_STAGE             0x0390U
+#define RGX_CR_PM_LFL0_MMU_STAGE            0x0394U
+#define RGX_CR_PM_LFL1_PB_STAGE             0x0398U
+#define RGX_CR_PM_LFL1_MMU_STAGE            0x039CU
+#define RGX_CR_PM_LFL0_PB_LIVE              0x03A0U
+#define RGX_CR_PM_LFL1_PB_LIVE              0x03A8U
+#define RGX_CR_PM_CTX_LOAD_FLAGS0           0x03D0U
+#define RGX_CR_PM_CTX_LOAD_FLAGS1           0x03D4U
+#define RGX_CR_PM_LFL0_MMU_LIVE             0x2000U
+#define RGX_CR_PM_LFL1_MMU_LIVE             0x2008U
+#define RGX_CR_PM_GFL1_BASE                 0x2078U
+#define RGX_CR_PM_GFL1_SP_STAGE             0x2080U
+#define RGX_CR_PM_GFL1_SP_LIVE              0x2088U
+#define RGX_CR_PM_GFL1_PB_STAGE             0x2090U
+#define RGX_CR_PM_GFL1_MMU_STAGE            0x2094U
+#define RGX_CR_PM_GFL1_PB_LIVE              0x2098U
+#define RGX_CR_PM_GFL1_MMU_LIVE             0x20A0U
+#define RGX_CR_PM_GFL1_LOAD                 0x20A8U
+#define RGX_CR_PM_GFL0_LOAD                 0x20B0U
+#define RGX_CR_PM_GFL0_BASE                 0x20B8U
+#define RGX_CR_PM_GFL0_SP_STAGE             0x20C0U
+#define RGX_CR_PM_GFL0_SP_LIVE              0x20C8U
+#define RGX_CR_PM_GFL0_PB_STAGE             0x20D0U
+#define RGX_CR_PM_GFL0_MMU_STAGE            0x20D4U
+#define RGX_CR_PM_GFL0_PB_LIVE              0x20D8U
+#define RGX_CR_PM_GFL0_MMU_LIVE             0x20E0U
+
+/* VDM (Geometry) & CDM (Compute) registers */
+#define RGX_CR_VDM_START                    0x0400U
+#define RGX_CR_VDM_CTRL_STREAM_BASE         0x0408U
+#define RGX_CR_VDM_CALL_STACK_POINTER       0x0418U
+#define RGX_CR_VDM_CONTEXT_STATE_BASE       0x0428U
+#define RGX_CR_CDM_START                    0x0478U
+#define RGX_CR_CDM_CTRL_STREAM_BASE         0x0480U
+#define RGX_CR_CDM_CONTEXT_STATE_BASE       0x0498U
+#define RGX_CR_CDM_CONTEXT_PDS0             0x04A8U
+#define RGX_CR_CDM_CONTEXT_PDS1             0x04B0U
+#define RGX_CR_CDM_TERMINATE_PDS            0x04B8U
+#define RGX_CR_CDM_TERMINATE_PDS1           0x04C0U
+
+/* PDS (Programmable Data Sequencer) registers */
+#define RGX_CR_PDS_EXEC_BASE                0x0610U
+#define RGX_CR_EVENT_PIXEL_PDS_CODE         0x0618U
+#define RGX_CR_EVENT_PIXEL_PDS_DATA         0x0620U
+#define RGX_CR_EVENT_PIXEL_PDS_INFO         0x0628U
+#define RGX_CR_PDS_INIT0                    0x0660U
+#define RGX_CR_PDS_INVAL_CTRL               0x0668U
+#define RGX_CR_PDS_INIT1                    0x0670U
+#define RGX_CR_PDS_DM_INVAL                 0x0688U
+#define RGX_CR_PDS_BGRND0_BASE              0x06A0U
+#define RGX_CR_PDS_BGRND1_BASE              0x06A8U
+#define RGX_CR_PDS_BGRND3_SIZEINFO          0x06B8U
+
+/* TE (Tiling Engine) & PPP (Primitive Processing Pipeline) registers */
+#define RGX_CR_TE_AA                        0x0C00U
+#define RGX_CR_TE_MTILE1                    0x0C08U
+#define RGX_CR_TE_MTILE2                    0x0C10U
+#define RGX_CR_TE_SCREEN                    0x0C18U
+#define RGX_CR_TE_MTILE_STRIDE              0x0C20U
+#define RGX_CR_TE_PSG                       0x0C28U
+#define RGX_CR_TE_PSG_CFG0                  0x0C30U
+#define RGX_CR_TE_PSG_CFG1                  0x0C34U
+#define RGX_CR_TE_PSGREGION_ADDR            0x0C38U
+#define RGX_CR_TE_TPC_ADDR                  0x0C40U
+#define RGX_CR_TA_CTX_ACCEPT                0x0C68U
+#define RGX_CR_PPP_GRIDOFFSET               0x0C78U
+#define RGX_CR_PPP_MULTISAMPLECTL           0x0C80U
+#define RGX_CR_PPP_CTRL                     0x0C88U
+#define RGX_CR_PPP_WCLAMP                   0x0C90U
+#define RGX_CR_PPP_SCREEN                   0x0C98U
+#define RGX_CR_TA_RTC_ADDR                  0x0CB0U
+#define RGX_CR_TA_CONTEXT_STATE_BASE        0x0CC0U
+#define RGX_CR_TE_INIT_HANDSHAKE            0x0CD8U
+
+/* ISP (Image Synthesis Processor) & ZLS registers */
+#define RGX_CR_ISP_START_RENDER             0x0F00U
+#define RGX_CR_ISP_RENDER                   0x0F08U
+#define RGX_CR_ISP_RENDER_ORIGIN            0x0F10U
+#define RGX_CR_ISP_MTILE_SIZE               0x0F18U
+#define RGX_CR_ISP_MTILE_BASE               0x0F20U
+#define RGX_CR_ISP_RGN                      0x0F28U
+#define RGX_CR_ISP_AA                       0x0F30U
+#define RGX_CR_ISP_CTL                      0x0F38U
+#define RGX_CR_ISP_ZLSCTL                   0x0F48U
+#define RGX_CR_ISP_ZLOAD_BASE               0x0F50U
+#define RGX_CR_ISP_ZSTORE_BASE              0x0F58U
+#define RGX_CR_ISP_STENCIL_LOAD_BASE        0x0F60U
+#define RGX_CR_ISP_STENCIL_STORE_BASE       0x0F68U
+#define RGX_CR_ISP_BGOBJDEPTH               0x0F80U
+#define RGX_CR_ISP_BGOBJVALS                0x0F88U
+#define RGX_CR_ISP_GRIDOFFSET               0x0FA0U
+#define RGX_CR_ISP_MULTISAMPLECTL           0x0FA8U
+#define RGX_CR_ISP_SCISSOR_BASE             0x0FB0U
+#define RGX_CR_ISP_DBIAS_BASE               0x0FB8U
+#define RGX_CR_ISP_OCLQRY_BASE              0x0FC0U
+#define RGX_CR_ISP_FAST2D_CFG               0x0FC8U
+#define RGX_CR_ISP_TILES_IN_FLIGHT          0x0FD8U
+#define RGX_CR_ISP_STATUS                   0x1038U
+#define RGX_CR_ISP_STATUS_EOR_MASK          0x00000003U /* Pipe 0+1 EOR on 4-cluster G6430 */
+
+/* PBE (Pixel Back End), TPU, MCU & USC registers */
+#define RGX_CR_BIF_PM_CAT_BASE_VCE0         0x1248U
+#define RGX_CR_BIF_PM_CAT_BASE_TE0          0x1250U
+#define RGX_CR_BIF_PM_CAT_BASE_ALIST0       0x1260U
+#define RGX_CR_BIF_PM_CAT_BASE_VCE1         0x1268U
+#define RGX_CR_BIF_PM_CAT_BASE_TE1          0x1270U
+#define RGX_CR_BIF_PM_CAT_BASE_ALIST1       0x1280U
+#define RGX_CR_MCU_FLUSH0                   0x1480U
+#define RGX_CR_MCU_FLUSH1                   0x1488U
+#define RGX_CR_PBE_WORD0_MRT(n)             (0x1510U + ((n) * 8U))
+#define RGX_CR_PBE_WORD1_MRT(n)             (0x1550U + ((n) * 8U))
+#define RGX_CR_TPU_CACHE_INVAL              0x1608U
+#define RGX_CR_MCU_CACHE_FLUSH              0x1720U
+#define RGX_CR_MCU_CACHE_STATUS             0x1728U
+#define RGX_CR_MCU_FENCE                    0x1740U
+#define RGX_CR_TPU_BORDER_COLOUR_TABLE_3D   0x17A0U
+#define RGX_CR_TPU_BORDER_COLOUR_TABLE_CDM  0x17A8U
+#define RGX_CR_TPU_FILTER_FLAGS             0x17B8U
+#define RGX_CR_USC_CACHE_INVAL              0x4000U
+#define RGX_CR_USC_EXEC_BASE_0              0x4008U
+#define RGX_CR_USC_EXEC_BASE_1              0x4010U
+#define RGX_CR_USC_EXEC_BASE_2              0x4028U
+#define RGX_CR_USC_OVERALLOC_TEMP           0x4050U
+#define RGX_CR_USC_INIT_HANDSHAKE           0x4068U
+#define RGX_CR_USC_PIXEL_OUTPUT_CTRL        0x4070U
+#define RGX_CR_USC_CLEAR_REGISTER(n)        (0x4078U + ((n) * 8U))
+#define RGX_CR_USC_VIEW_IDX                 0x40A0U
+
+/* BIF_CAT_BASE_INDEX shifts (verified on G6430 1.72.4.12) */
+#define RGX_CR_BIF_CAT_BASE_INDEX_TA_SHIFT    0U
+#define RGX_CR_BIF_CAT_BASE_INDEX_PIXEL_SHIFT 8U
+#define RGX_CR_BIF_CAT_BASE_INDEX_CDM_SHIFT   16U
+#define RGX_CR_BIF_CAT_BASE_INDEX_TLA_SHIFT   24U
+#define RGX_CR_BIF_CAT_BASE_INDEX_HOST_SHIFT  32U
 
 /* 2D TLA (Tile/2D Accelerator) hardware blitter registers */
 #define RGX_CR_TLA_STATUS                   0x0178U
@@ -83,6 +257,9 @@
 #define RGX_CR_BIF_FAULT_BANK1_REQ_STATUS   0x12C8U
 #define RGX_CR_BIF_MMU_STATUS               0x12D0U
 #define RGX_CR_BIF_MMU_STATUS_BUSY_EN       0x00000001U
+#define RGX_CR_BIFPM_CTRL                   0x1340U
+#define RGX_CR_BIFPM_CTRL_INVAL             0x1348U
+#define RGX_CR_BIF_FAULT_READ               0x13E0U
 
 /* 3-level 40-bit Rogue BIF MMU entry flags */
 #define RGX_MMU_PCE_VALID                   0x00000001U
@@ -97,6 +274,10 @@
 #define RGX_CR_SLC_CTRL_FLUSH_INVAL         0x3818U
 #define RGX_CR_SLC_CTRL_FLUSH_INVAL_ALL     0x00000001U
 #define RGX_CR_SLC_STATUS0                  0x3820U
+#define RGX_CR_SLC_STATUS0_PENDING_MASK     0x00000007U
+#define RGX_CR_SLC_CTRL_BYPASS              0x3828U
+#define RGX_CR_SLC_CTRL_BYPASS_BYP_CC_EN    0x00100000U
+#define RGX_CR_SLC_CTRL_BYPASS_BYP_CC_N_EN  0x00200000U
 
 /* META internal memory-mapped registers (accessed by META directly or via Slave Port) */
 #define META_CR_T0ENABLE                    0x04800000U

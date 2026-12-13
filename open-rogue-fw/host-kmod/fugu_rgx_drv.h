@@ -25,7 +25,7 @@
 #include "../firmware/include/open_rogue_fwif.h"
 
 #define DRIVER_NAME                 "fugu_rgx"
-#define DRIVER_DESC                 "Open-Source Moorefield KMS + PowerVR G6430 2D DRM Driver"
+#define DRIVER_DESC                 "Open-Source Moorefield KMS + PowerVR G6430 2D/3D/Compute DRM Driver"
 #define DRIVER_MAJOR                1
 #define DRIVER_MINOR                2
 #define DRIVER_PATCHLEVEL           0
@@ -101,11 +101,14 @@
 struct fugu_gem_object {
 	struct drm_gem_shmem_object base; /* Must be first member */
 	u64 gpu_vaddr;
+	u64 pvr_flags;
 	u32 gtt_offset;
 	u32 va_start_page;
 	u32 npages;
 	bool gpu_pinned;
 	bool gpu_mapped;
+	bool cpu_mapped;
+	bool wc_pat;
 };
 
 #define to_fugu_gem_obj(obj) \
@@ -145,11 +148,16 @@ struct fugu_rgx_device {
 	struct page *code_pages[FW_CODE_PAGES];
 	struct page *data_pages[FW_DATA_PAGES];
 
-	/* Uncached Host<->FW shared ABI page */
+	/* Uncached Host<->FW shared ABI page & 3D job descriptor page */
 	struct page *sh_page;
 	bool sh_uc;
 	struct open_rogue_fw_shared *sh;
 	u64 sh_dma;
+
+	struct page *job_page;
+	bool job_uc;
+	struct open_rogue_job_page *job;
+	u64 job_dma;
 
 	/* Kernel TLA Control Stream Buffer + 0x0 BIF Fence scratch page */
 	struct page *csb_pages;
@@ -189,11 +197,18 @@ struct fugu_rgx_device {
 
 	/* Runtime state & telemetry */
 	bool fw_running;
+	bool in_reset;
 	u32 next_seq;
+	u64 gpu_resets;
 	u64 total_ops_submitted;
 };
 
 #define to_fugu_dev(d) container_of(d, struct fugu_rgx_device, drm)
+
+int fugu_send_cmd_locked(struct fugu_rgx_device *fdev, u32 opcode,
+			 u64 dev_vaddr, u32 arg0, u32 arg1);
+int fugu_gem_ensure_gtt_mapped(struct fugu_rgx_device *fdev,
+			       struct fugu_gem_object *fbo);
 
 int fugu_gtt_init(struct fugu_rgx_device *fdev);
 void fugu_gtt_fini(struct fugu_rgx_device *fdev);

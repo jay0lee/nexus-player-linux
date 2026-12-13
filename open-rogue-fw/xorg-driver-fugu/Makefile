@@ -5,8 +5,8 @@ XORG_CFLAGS := $(shell $(PKG_CONFIG) --cflags xorg-server libdrm)
 DRM_LIBS    := $(shell $(PKG_CONFIG) --libs libdrm)
 MODULEDIR   := $(shell $(PKG_CONFIG) --variable=moduledir xorg-server)/drivers
 
-# Target baseline x86-64 tuned for Intel Atom Z3560 (Silvermont, x86-64-v2; no AVX)
-ISA_CFLAGS  ?= -march=x86-64 -mtune=silvermont
+# Target baseline x86-64 tuned for Intel Atom Z3560 (Silvermont, x86-64-v2; no AVX/BMI)
+ISA_CFLAGS  ?= -march=x86-64 -mtune=silvermont -mno-avx -mno-avx2 -mno-bmi -mno-bmi2
 CFLAGS      ?= -O2 $(ISA_CFLAGS) -Wall -Wextra -Wno-unused-parameter
 ALL_CFLAGS  := -fPIC $(CFLAGS) $(XORG_CFLAGS) -I../include/uapi
 

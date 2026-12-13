@@ -159,7 +159,7 @@ sudo netplan apply
 
 Your base Ubuntu 26.04 LTS `x86_64` install is now complete! If you are running the Nexus Player as a headless server, you can stop right here — or continue to **Step 5** for a lightweight HDMI desktop.
 
-*(Optional hardware verification: `fugu-support` includes test demos to confirm 1080p@60Hz KMS, PowerVR `G6430` 2D acceleration, and HDMI audio — run `speaker-test -D default -c 2 -t wav -l 1` for audio, or `sudo fugu-gui wayland-demo` followed by `sudo fugu-gui stop` for the 60 FPS graphics showcase.)*
+*(Optional hardware verification: `fugu-support` includes test demos to confirm 1080p@60Hz KMS, PowerVR `G6430` 2D/3D acceleration, and HDMI audio — run `speaker-test -D default -c 2 -t wav -l 1` for audio, or `sudo fugu-gui wayland-3d` / `sudo fugu-gui wayland-demo` followed by `sudo fugu-gui stop` for the live 3D Vulkan/OpenGL ES and 60 FPS 2D showcases.)*
 
 ---
 
@@ -167,11 +167,11 @@ Your base Ubuntu 26.04 LTS `x86_64` install is now complete! If you are running 
 
 > [!IMPORTANT]
 > **Avoid standard `ubuntu-desktop` (GNOME) and Snap browsers (`firefox` / `chromium`):**
-> The Nexus Player has `1 GiB` of RAM (`+ ~470 MiB` ZRAM), `~5.8 GiB` of usable eMMC root storage, and 2D hardware acceleration (no 3D OpenGL/Vulkan). Standard GNOME and Snap packages will exhaust RAM and disk space. Instead, use `--no-install-recommends` with **Labwc**, **LXQt (Lubuntu)**, or **XFCE (Xubuntu)** below, paired with native `.deb` browsers.
+> The Nexus Player has `1 GiB` of RAM (`+ ~512 MiB` ZRAM) and `~5.8 GiB` of usable eMMC root storage. While full PowerVR `G6430` 2D (`TLA`) and 3D (`Vulkan 1.2` + `Zink` OpenGL `3.2` / OpenGL ES `3.1`) GPU acceleration are included in `fugu-support`, full GNOME and Snap packages will exhaust RAM and disk space. Instead, use `--no-install-recommends` with **Labwc**, **LXQt (Lubuntu)**, or **XFCE (Xubuntu)** below, paired with native `.deb` browsers.
 
-### Option A: Labwc Wayland Desktop + Lightweight Browser *(Recommended — `~165 MiB` Idle RAM)*
+### Option A: Labwc GPU-Accelerated Wayland Desktop + Lightweight Browser *(Recommended — `~190–275 MiB` Idle RAM)*
 
-`labwc` is a fast, Openbox-style stacking Wayland compositor that renders directly into zero-copy `1080p@60Hz` KMS scanout buffers (`WLR_RENDERER=pixman`) using the hardware `64x64` cursor plane, paired with `waybar` (top panel), `fuzzel` (app launcher), `foot` (terminal), `pcmanfm` (file manager), and lightweight native `.deb` browsers (`netsurf-gtk` and `luakit`). The entire OS + desktop + both browsers uses only **`~1.3 GiB`** of disk space, leaving **`>4.2 GiB` free** on internal eMMC:
+`labwc` is a fast, Openbox-style stacking Wayland compositor that composites at `1080p@60Hz` on the PowerVR `G6430` (`WLR_RENDERER=gles2` over Zink/Vulkan, or `WLR_RENDERER=pixman` if you want minimal VRAM footprint) using the hardware `64x64` cursor plane, paired with `waybar` (top panel), `fuzzel` (app launcher), `foot` (terminal), `pcmanfm` (file manager), and lightweight native `.deb` browsers (`netsurf-gtk` and `luakit`). The entire OS + desktop + both browsers uses only **`~1.3 GiB`** of disk space, leaving **`>4.2 GiB` free** on internal eMMC:
 
 ```bash
 sudo apt update
@@ -190,7 +190,9 @@ mkdir -p ~/.config/labwc
 
 cat > ~/.config/labwc/environment << 'EOF'
 LANG=C.UTF-8
-WLR_RENDERER=pixman
+WLR_RENDERER=gles2
+MESA_LOADER_DRIVER_OVERRIDE=zink
+VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/fugu_powervr_icd.x86_64.json
 XDG_CURRENT_DESKTOP=wlroots
 QT_QPA_PLATFORM=wayland
 WEBKIT_DISABLE_COMPOSITING_MODE=1
@@ -227,12 +229,12 @@ sudo tee /etc/greetd/config.toml > /dev/null << 'EOF'
 vt = 7
 
 [default_session]
-command = "tuigreet --time --remember --cmd 'env WLR_RENDERER=pixman labwc'"
+command = "tuigreet --time --remember --cmd 'env WLR_RENDERER=gles2 labwc'"
 user = "_greetd"
 
 # Optional: auto-login straight into Labwc on boot
 # [initial_session]
-# command = "env WLR_RENDERER=pixman labwc"
+# command = "env WLR_RENDERER=gles2 labwc"
 # user = "fugu"
 EOF
 sudo systemctl enable greetd

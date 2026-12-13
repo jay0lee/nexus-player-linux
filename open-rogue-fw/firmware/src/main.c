@@ -13,6 +13,13 @@
 
 fw_u32 fw_tla_exec(volatile struct open_rogue_fw_shared *sh,
 		   const struct open_rogue_cmd *cmd);
+fw_u32 fw_init_3d(volatile struct open_rogue_fw_shared *sh);
+void fw_deinit_3d(void);
+fw_u32 fw_cdm_exec(volatile struct open_rogue_fw_shared *sh);
+fw_u32 fw_tq3d_exec(volatile struct open_rogue_fw_shared *sh);
+fw_u32 fw_geom_exec(volatile struct open_rogue_fw_shared *sh);
+fw_u32 fw_geom_resume(volatile struct open_rogue_fw_shared *sh);
+fw_u32 fw_frag_exec(volatile struct open_rogue_fw_shared *sh);
 
 static void fw_putc(volatile struct open_rogue_fw_shared *sh, char c)
 {
@@ -44,6 +51,19 @@ void fw_puthex64(volatile struct open_rogue_fw_shared *sh, fw_u64 val)
 	fw_puthex32(sh, (fw_u32)(val & 0xFFFFFFFFU));
 }
 
+void fw_slc_flush_inval(void)
+{
+	int i;
+
+	meta_mb();
+	rgx_cr_write32(RGX_CR_SLC_CTRL_FLUSH_INVAL, RGX_CR_SLC_CTRL_FLUSH_INVAL_ALL);
+	for (i = 0; i < 100000; i++) {
+		if ((rgx_cr_read32(RGX_CR_SLC_STATUS0) & RGX_CR_SLC_STATUS0_PENDING_MASK) == 0U)
+			break;
+	}
+	meta_mb();
+}
+
 void fw_mmu_and_slc_flush(void)
 {
 	int i;
@@ -54,12 +74,7 @@ void fw_mmu_and_slc_flush(void)
 			break;
 	}
 
-	rgx_cr_write32(RGX_CR_SLC_CTRL_FLUSH_INVAL, RGX_CR_SLC_CTRL_FLUSH_INVAL_ALL);
-	for (i = 0; i < 100000; i++) {
-		if (rgx_cr_read32(RGX_CR_SLC_STATUS0) == 0U)
-			break;
-	}
-	meta_mb();
+	fw_slc_flush_inval();
 }
 
 static void fw_capture_bif_telemetry(volatile struct open_rogue_fw_shared *sh)
@@ -130,6 +145,9 @@ void fw_main(fw_u32 boot_arg)
 			struct open_rogue_cmd cmd;
 			fw_u32 status = OPEN_ROGUE_STS_OK;
 
+			/* Ensure uncached host KCCB/job_page writes are visible past SLC */
+			fw_slc_flush_inval();
+
 			cmd.opcode = sh->kccb[slot].opcode;
 			cmd.seq = sh->kccb[slot].seq;
 			cmd.dev_vaddr = sh->kccb[slot].dev_vaddr;
@@ -174,7 +192,45 @@ void fw_main(fw_u32 boot_arg)
 				status = fw_tla_exec(sh, &cmd);
 				break;
 
+			case OPEN_ROGUE_CMD_WRITE_RGX: {
+				fw_u32 off = cmd.arg0 & 0xFFFFU;
+
+				if (cmd.arg1 == 1U)
+					rgx_cr_write32(off, (fw_u32)cmd.dev_vaddr);
+				else
+					rgx_cr_write64(off, cmd.dev_vaddr);
+				meta_mb();
+				sh->last_result_lo = 1U;
+				sh->last_result_hi = 0U;
+				break;
+			}
+
+			case OPEN_ROGUE_CMD_INIT_3D:
+				status = fw_init_3d(sh);
+				break;
+
+			case OPEN_ROGUE_CMD_CDM_EXEC:
+				status = fw_cdm_exec(sh);
+				break;
+
+			case OPEN_ROGUE_CMD_TQ3D_EXEC:
+				status = fw_tq3d_exec(sh);
+				break;
+
+			case OPEN_ROGUE_CMD_GEOM_EXEC:
+				status = fw_geom_exec(sh);
+				break;
+
+			case OPEN_ROGUE_CMD_FRAG_EXEC:
+				status = fw_frag_exec(sh);
+				break;
+
+			case OPEN_ROGUE_CMD_GEOM_RESUME:
+				status = fw_geom_resume(sh);
+				break;
+
 			case OPEN_ROGUE_CMD_HALT:
+				fw_deinit_3d();
 				fw_puts(sh, "[open-rogue-fw] CMD_HALT shutting down Thread 0\n");
 				ridx = ridx + 1U;
 				sh->kccb_read_idx = ridx;
@@ -201,10 +257,11 @@ void fw_main(fw_u32 boot_arg)
 			sh->kccb_read_idx = ridx;
 			sh->fw_state = OPEN_ROGUE_FW_STATE_READY;
 			sh->irq_raised_count = sh->irq_raised_count + 1U;
+			fw_slc_flush_inval();
 			meta_raise_host_irq();
 			meta_mb();
 			sh->last_completed_seq = cmd.seq;
-			meta_mb();
+			fw_slc_flush_inval();
 
 			widx = sh->kccb_write_idx;
 		}

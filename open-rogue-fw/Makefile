@@ -38,7 +38,8 @@ LDFLAGS := -nostdlib -Wl,-T,firmware/arch/metag/linker.ld -Wl,--gc-sections
 OBJS := $(BUILD_DIR)/bootldr.o \
         $(BUILD_DIR)/start.o \
         $(BUILD_DIR)/main.o \
-        $(BUILD_DIR)/tla_2d.o
+        $(BUILD_DIR)/tla_2d.o \
+        $(BUILD_DIR)/gpu_3d.o
 
 .PHONY: all clean inspect
 

@@ -36,6 +36,7 @@
 #include <drm/drm_ioctl.h>
 
 #include "fugu_rgx_drv.h"
+#include "fugu_rgx_pvr.h"
 #include "../firmware/include/rogue_cr.h"
 #include "../firmware/include/rogue_tla_csb.h"
 #include "../include/uapi/fugu_rgx_drm.h"
@@ -58,6 +59,10 @@ module_param(scanout_height, uint, 0444);
 
 static uint scanout_stride = 7680U;
 module_param(scanout_stride, uint, 0444);
+
+static uint gpu_freq_mhz = 533U;
+module_param(gpu_freq_mhz, uint, 0644);
+MODULE_PARM_DESC(gpu_freq_mhz, "Initial PowerVR G6430 clock frequency in MHz (200..533)");
 
 struct ldr_hdr {
 	u32 dev_id;
@@ -187,8 +192,10 @@ static void fugu_mmu_flush_pts_locked(struct fugu_rgx_device *fdev,
 	wmb();
 }
 
-static int fugu_send_cmd_locked(struct fugu_rgx_device *fdev, u32 opcode,
-				u64 dev_vaddr, u32 arg0, u32 arg1)
+static int fugu_gpu_soft_reset_locked(struct fugu_rgx_device *fdev);
+
+int fugu_send_cmd_locked(struct fugu_rgx_device *fdev, u32 opcode,
+			 u64 dev_vaddr, u32 arg0, u32 arg1)
 {
 	u32 widx, slot, seq;
 	int i;
@@ -216,33 +223,47 @@ static int fugu_send_cmd_locked(struct fugu_rgx_device *fdev, u32 opcode,
 	WRITE_ONCE(fdev->sh->kccb_write_idx, widx + 1U);
 	wmb();
 
-	for (i = 0; i < 100; i++) {
+	for (i = 0; i < 2000; i++) {
 		if (READ_ONCE(fdev->sh->last_completed_seq) == seq)
 			goto done;
-		udelay(2);
+		udelay(1);
 	}
-	for (i = 0; i < 15000; i++) {
+	for (i = 0; i < 30000; i++) {
 		if (READ_ONCE(fdev->sh->last_completed_seq) == seq)
 			goto done;
-		usleep_range(25, 45);
+		usleep_range(15, 30);
 	}
 
 	dev_err(fdev->drm.dev,
-		"KCCB timeout opcode=0x%x seq=%u fw_state=0x%x EV=0x%x BIF1=0x%llx/0x%llx\n",
+		"KCCB timeout opcode=0x%x seq=%u fw_state=0x%x EV=0x%x CLK=0x%llx IDLE=0x%x ISP=0x%x PH=0x%x BIFRD=0x%x BIF0=0x%llx/0x%llx\n",
 		opcode, seq, READ_ONCE(fdev->sh->fw_state),
 		rgx_read32(fdev, RGX_CR_EVENT_STATUS),
-		rgx_read64(fdev, RGX_CR_BIF_FAULT_BANK1_MMU_STATUS),
-		rgx_read64(fdev, RGX_CR_BIF_FAULT_BANK1_REQ_STATUS));
+		rgx_read64(fdev, RGX_CR_CLK_STATUS),
+		rgx_read32(fdev, 0x03C8U),
+		rgx_read32(fdev, 0x1038U),
+		rgx_read32(fdev, 0x6010U),
+		rgx_read32(fdev, 0x1320U),
+		rgx_read64(fdev, RGX_CR_BIF_FAULT_BANK0_MMU_STATUS),
+		rgx_read64(fdev, RGX_CR_BIF_FAULT_BANK0_REQ_STATUS));
+	dev_err(fdev->drm.dev, "FW trace:\n%s\n", fdev->sh->trace_buf);
+	if (!fdev->in_reset && opcode != OPEN_ROGUE_CMD_HALT)
+		(void)fugu_gpu_soft_reset_locked(fdev);
 	return -ETIMEDOUT;
 
 done:
 	if (unlikely(READ_ONCE(fdev->sh->last_cmd_status) != OPEN_ROGUE_STS_OK)) {
+		u32 sts = READ_ONCE(fdev->sh->last_cmd_status);
+
+		if (sts == OPEN_ROGUE_STS_PM_OOM)
+			return -EIO;
 		dev_err(fdev->drm.dev,
 			"KCCB cmd 0x%x error 0x%08x (BIF_MMU=0x%llx BIF_REQ=0x%llx TLA=0x%llx)\n",
-			opcode, fdev->sh->last_cmd_status,
+			opcode, sts,
 			fdev->sh->last_bif_mmu_status,
 			fdev->sh->last_bif_req_status,
 			fdev->sh->last_tla_status);
+		if (!fdev->in_reset && opcode != OPEN_ROGUE_CMD_HALT)
+			(void)fugu_gpu_soft_reset_locked(fdev);
 		return -EIO;
 	}
 	return 0;
@@ -439,6 +460,14 @@ static int fugu_setup_mmu_and_fw(struct fugu_rgx_device *fdev)
 	if (set_memory_uc((unsigned long)fdev->sh, 1) == 0)
 		fdev->sh_uc = true;
 
+	fdev->job_page = alloc_page(GFP_KERNEL | __GFP_ZERO | __GFP_DMA32);
+	if (!fdev->job_page)
+		return -ENOMEM;
+	fdev->job = page_address(fdev->job_page);
+	fdev->job_dma = page_to_phys(fdev->job_page);
+	if (set_memory_uc((unsigned long)fdev->job, 1) == 0)
+		fdev->job_uc = true;
+
 	fdev->csb_pages = alloc_pages(GFP_KERNEL | __GFP_ZERO | __GFP_DMA32, FUGU_CSB_ORDER);
 	if (!fdev->csb_pages)
 		return -ENOMEM;
@@ -480,9 +509,12 @@ static int fugu_setup_mmu_and_fw(struct fugu_rgx_device *fdev)
 	}
 	{
 		u32 sh_idx = (u32)(((OPEN_ROGUE_DEVV_DATA_BASE + OPEN_ROGUE_SHARED_DATA_OFF) >> 12) & 0x1FFULL);
+		u32 job_idx = (u32)(((OPEN_ROGUE_DEVV_DATA_BASE + OPEN_ROGUE_JOB_DATA_OFF) >> 12) & 0x1FFULL);
 
 		pt_fw[sh_idx] = (fdev->sh_dma & 0x000000FFFFFFF000ULL) |
 				RGX_MMU_PTE_SLC_BYPASS | RGX_MMU_PTE_VALID;
+		pt_fw[job_idx] = (fdev->job_dma & 0x000000FFFFFFF000ULL) |
+				 RGX_MMU_PTE_SLC_BYPASS | RGX_MMU_PTE_VALID;
 	}
 
 	bitmap_zero(fdev->va_bitmap, FUGU_HEAP_PAGES);
@@ -527,6 +559,41 @@ static int fugu_setup_mmu_and_fw(struct fugu_rgx_device *fdev)
 	return 0;
 }
 
+static u64 fugu_fw_read_cr64_locked(struct fugu_rgx_device *fdev, u32 off)
+{
+	if (fugu_send_cmd_locked(fdev, OPEN_ROGUE_CMD_READ_RGX64, 0ULL, off, 0U) != 0)
+		return ~0ULL;
+	return ((u64)READ_ONCE(fdev->sh->last_result_hi) << 32) |
+	       (u64)READ_ONCE(fdev->sh->last_result_lo);
+}
+
+static int fugu_init_3d_units_locked(struct fugu_rgx_device *fdev)
+{
+	u32 hs;
+	u64 pds, usc;
+	int ret;
+
+	memset(&fdev->job->u.init_3d, 0, sizeof(fdev->job->u.init_3d));
+	fdev->job->u.init_3d.pds_exec_base = FUGU_PVR_PDSCODEDATA_HEAP_BASE;
+	fdev->job->u.init_3d.usc_exec_base = FUGU_PVR_USCCODE_HEAP_BASE;
+	fdev->job->u.init_3d.tpu_filter_flags = 0U;
+	wmb();
+
+	ret = fugu_send_cmd_locked(fdev, OPEN_ROGUE_CMD_INIT_3D, 0ULL, 0U, 0U);
+	if (ret) {
+		dev_err(fdev->drm.dev, "OPEN_ROGUE_CMD_INIT_3D failed (%d)\n", ret);
+		return ret;
+	}
+
+	hs = READ_ONCE(fdev->sh->last_result_lo);
+	pds = fugu_fw_read_cr64_locked(fdev, RGX_CR_PDS_EXEC_BASE);
+	usc = fugu_fw_read_cr64_locked(fdev, RGX_CR_USC_EXEC_BASE_0);
+	dev_info(fdev->drm.dev,
+		 "PowerVR G6430 3D/Compute units initialized (hs=0x%x pds=0x%llx usc=0x%llx)\n",
+		 hs, (unsigned long long)pds, (unsigned long long)usc);
+	return 0;
+}
+
 static int fugu_boot_gpu(struct fugu_rgx_device *fdev)
 {
 	u64 pc_phys;
@@ -550,11 +617,16 @@ static int fugu_boot_gpu(struct fugu_rgx_device *fdev)
 	udelay(10);
 
 	rgx_write64(fdev, RGX_CR_CLK_CTRL, RGX_CR_CLK_CTRL_ALL_ON);
+	rgx_write32(fdev, RGX_CR_SLC_CTRL_BYPASS,
+		    RGX_CR_SLC_CTRL_BYPASS_BYP_CC_N_EN |
+		    RGX_CR_SLC_CTRL_BYPASS_BYP_CC_EN);
 	rgx_write32(fdev, RGX_CR_SLC_CTRL_MISC, 0x00200003U);
 	rgx_write32(fdev, RGX_CR_SLC_CTRL_FLUSH_INVAL, RGX_CR_SLC_CTRL_FLUSH_INVAL_ALL);
 	udelay(10);
 
 	pc_phys = page_to_phys(fdev->pc_page) & 0x000000FFFFFFF000ULL;
+	rgx_write64(fdev, RGX_CR_BIF_FAULT_READ,
+		    (fdev->csb_dma + FUGU_CSB_FENCE_OFF) & 0x000000FFFFFFF000ULL);
 	rgx_write64(fdev, RGX_CR_BIF_CAT_BASE0, pc_phys);
 	rgx_write64(fdev, RGX_CR_BIF_CAT_BASE_INDEX, 0ULL);
 	rgx_write32(fdev, RGX_CR_BIF_CTRL_INVAL, RGX_CR_BIF_CTRL_INVAL_ALL);
@@ -587,7 +659,15 @@ static int fugu_boot_gpu(struct fugu_rgx_device *fdev)
 
 	for (i = 0; i < 100000; i++) {
 		if (READ_ONCE(fdev->sh->fw_state) == OPEN_ROGUE_FW_STATE_READY) {
+			u32 rlzd_mhz = 0;
+
 			fdev->fw_running = true;
+			if (gpu_freq_mhz >= 200U &&
+			    moorefield_gfx_set_freq_mhz(gpu_freq_mhz, &rlzd_mhz) == 0)
+				dev_info(fdev->drm.dev,
+					 "PowerVR G6430 clock set to %u MHz (requested %u MHz)\n",
+					 rlzd_mhz, gpu_freq_mhz);
+			(void)fugu_init_3d_units_locked(fdev);
 			return 0;
 		}
 		udelay(5);
@@ -602,6 +682,116 @@ err_pwrdown:
 	return ret;
 }
 
+static int fugu_gpu_soft_reset_locked(struct fugu_rgx_device *fdev)
+{
+	u64 pc_phys;
+	unsigned int p;
+	int i, ret;
+
+	fdev->in_reset = true;
+	fdev->fw_running = false;
+	fdev->gpu_resets++;
+
+	/*
+	 * Halt META2 & GPU engines in soft-reset and flush/invalidate the RGX
+	 * SLC *before* zeroing fdev->sh / fdev->job so META2 cannot read
+	 * partially zeroed KCCB slots and no dirty SLC lines overwrite DRAM.
+	 */
+	rgx_write64(fdev, RGX_CR_CLK_CTRL, RGX_CR_CLK_CTRL_ALL_ON);
+	(void)rgx_read32(fdev, RGX_CR_CLK_STATUS);
+	rgx_write32(fdev, RGX_CR_SLC_CTRL_FLUSH_INVAL, RGX_CR_SLC_CTRL_FLUSH_INVAL_ALL);
+	udelay(10);
+	rgx_write64(fdev, RGX_CR_SOFT_RESET, RGX_CR_SOFT_RESET_ALL_NO_SLC);
+	(void)rgx_read64(fdev, RGX_CR_SOFT_RESET);
+	udelay(15);
+
+	/* Reload clean firmware code/data/bss image & reset shared KCCB page */
+	memset(fdev->sh, 0, PAGE_SIZE);
+	memset(fdev->job, 0, PAGE_SIZE);
+	fdev->next_seq = 0U;
+	(void)fugu_load_ldr_image(fdev, open_rogue_fw_ldr_blob,
+				  sizeof(open_rogue_fw_ldr_blob));
+	for (p = 0; p < FW_CODE_PAGES; p++)
+		clflush_cache_range(page_address(fdev->code_pages[p]), PAGE_SIZE);
+	for (p = 0; p < FW_DATA_PAGES; p++)
+		clflush_cache_range(page_address(fdev->data_pages[p]), PAGE_SIZE);
+	if (!fdev->sh_uc)
+		clflush_cache_range(fdev->sh, PAGE_SIZE);
+	if (!fdev->job_uc)
+		clflush_cache_range(fdev->job, PAGE_SIZE);
+	wmb();
+
+	rgx_write64(fdev, RGX_CR_SOFT_RESET,
+		    RGX_CR_SOFT_RESET_ALL_NO_SLC ^ RGX_CR_SOFT_RESET_RASCALDUSTS_EN);
+	(void)rgx_read64(fdev, RGX_CR_SOFT_RESET);
+	udelay(10);
+
+	rgx_write64(fdev, RGX_CR_SOFT_RESET, RGX_CR_SOFT_RESET_GARTEN_EN);
+	(void)rgx_read64(fdev, RGX_CR_SOFT_RESET);
+	udelay(10);
+
+	rgx_write64(fdev, RGX_CR_CLK_CTRL, RGX_CR_CLK_CTRL_ALL_ON);
+	rgx_write32(fdev, RGX_CR_SLC_CTRL_BYPASS,
+		    RGX_CR_SLC_CTRL_BYPASS_BYP_CC_N_EN |
+		    RGX_CR_SLC_CTRL_BYPASS_BYP_CC_EN);
+	rgx_write32(fdev, RGX_CR_SLC_CTRL_MISC, 0x00200003U);
+	rgx_write32(fdev, RGX_CR_SLC_CTRL_FLUSH_INVAL, RGX_CR_SLC_CTRL_FLUSH_INVAL_ALL);
+	udelay(10);
+
+	pc_phys = page_to_phys(fdev->pc_page) & 0x000000FFFFFFF000ULL;
+	rgx_write64(fdev, RGX_CR_BIF_FAULT_READ,
+		    (fdev->csb_dma + FUGU_CSB_FENCE_OFF) & 0x000000FFFFFFF000ULL);
+	rgx_write64(fdev, RGX_CR_BIF_CAT_BASE0, pc_phys);
+	rgx_write64(fdev, RGX_CR_BIF_CAT_BASE_INDEX, 0ULL);
+	rgx_write32(fdev, RGX_CR_BIF_CTRL_INVAL, RGX_CR_BIF_CTRL_INVAL_ALL);
+	rgx_write32(fdev, RGX_CR_BIFPM_CTRL_INVAL, RGX_CR_BIF_CTRL_INVAL_ALL);
+	(void)rgx_read32(fdev, RGX_CR_BIF_CTRL_INVAL);
+	udelay(10);
+
+	rgx_write32(fdev, RGX_CR_META_BOOT, 0U);
+	rgx_write64(fdev, RGX_CR_MTS_GARTEN_WRAPPER_CONFIG,
+		    RGX_CR_MTS_GARTEN_IDLE_CTRL_META |
+		    (7ULL << RGX_CR_MTS_GARTEN_FENCE_DM_SHIFT) |
+		    (OPEN_ROGUE_DEVV_DATA_BASE & RGX_CR_MTS_GARTEN_FENCE_ADDR_MASK));
+	udelay(10);
+
+	rgx_write64(fdev, RGX_CR_SOFT_RESET, 0ULL);
+	(void)rgx_read64(fdev, RGX_CR_SOFT_RESET);
+	udelay(20);
+
+	rgx_write32(fdev, RGX_CR_META_SP_MSLVIRQSTATUS, 0U);
+	rgx_write32(fdev, RGX_CR_META_SP_MSLVIRQLEVEL, 0U);
+	rgx_write32(fdev, RGX_CR_META_SP_MSLVIRQENABLE, RGX_CR_META_SP_MSLVIRQENABLE_EVENT0);
+
+	ret = meta_sp_write32(fdev, META_CR_SYSC_JTAG_THREAD, META_CR_SYSC_JTAG_PRIV_EN);
+	if (ret) {
+		fdev->in_reset = false;
+		return ret;
+	}
+
+	meta_sp_write32(fdev, META_CR_T0PRIVEXT, 0x00000000U);
+	meta_core_reg_write(fdev, META_COREREG_T0_SP, OPEN_ROGUE_META_STACK_BASE);
+	meta_core_reg_write(fdev, META_COREREG_T0_PC, OPEN_ROGUE_META_BOOT_UNCACHED);
+	meta_sp_write32(fdev, META_CR_T0ENABLE, 0x00000001U);
+
+	for (i = 0; i < 100000; i++) {
+		if (READ_ONCE(fdev->sh->fw_state) == OPEN_ROGUE_FW_STATE_READY) {
+			fdev->fw_running = true;
+			ret = fugu_init_3d_units_locked(fdev);
+			fdev->in_reset = false;
+			dev_warn(fdev->drm.dev,
+				 "PowerVR G6430 soft-reset recovery #%llu complete (ret=%d)\n",
+				 (unsigned long long)fdev->gpu_resets, ret);
+			return ret;
+		}
+		udelay(5);
+	}
+
+	fdev->in_reset = false;
+	dev_err(fdev->drm.dev, "PowerVR G6430 soft-reset recovery failed\n");
+	return -ETIMEDOUT;
+}
+
 static void fugu_shutdown_gpu(struct fugu_rgx_device *fdev)
 {
 	mutex_lock(&fdev->hw_lock);
@@ -610,8 +800,11 @@ static void fugu_shutdown_gpu(struct fugu_rgx_device *fdev)
 		udelay(50);
 		fdev->fw_running = false;
 	}
-	if (fdev->rgx)
+	if (fdev->rgx) {
+		(void)meta_sp_write32(fdev, META_CR_T0ENABLE, 0U);
 		rgx_write32(fdev, RGX_CR_META_SP_MSLVIRQSTATUS, 0U);
+		rgx_write64(fdev, RGX_CR_CLK_CTRL, RGX_CR_CLK_CTRL_ALL_AUTO);
+	}
 	moorefield_gfx_power_down();
 	mutex_unlock(&fdev->hw_lock);
 }
@@ -624,6 +817,11 @@ static void fugu_free_hw_resources(struct fugu_rgx_device *fdev)
 
 	if (fdev->csb_pages)
 		__free_pages(fdev->csb_pages, FUGU_CSB_ORDER);
+	if (fdev->job_page) {
+		if (fdev->job_uc)
+			set_memory_wb((unsigned long)fdev->job, 1);
+		__free_page(fdev->job_page);
+	}
 	if (fdev->sh_page) {
 		if (fdev->sh_uc)
 			set_memory_wb((unsigned long)fdev->sh, 1);
@@ -720,51 +918,44 @@ static struct drm_gem_object *fugu_gem_create_object(struct drm_device *dev,
 	return &fbo->base.base;
 }
 
-static struct fugu_gem_object *fugu_gem_alloc_and_map(struct drm_device *dev,
-						      size_t size, u32 flags)
+int fugu_gem_ensure_gtt_mapped(struct fugu_rgx_device *fdev,
+			       struct fugu_gem_object *fbo)
 {
-	struct fugu_rgx_device *fdev = to_fugu_dev(dev);
-	struct drm_gem_shmem_object *shmem;
-	struct fugu_gem_object *fbo;
+	struct drm_gem_shmem_object *shmem = &fbo->base;
 	unsigned long start_page;
 	u32 i, npages;
 	int ret;
 
-	if (!size || size > (96ULL << 20))
-		return ERR_PTR(-EINVAL);
+	if (READ_ONCE(fbo->gpu_mapped))
+		return 0;
 
-	size = PAGE_ALIGN(size);
-	npages = size >> PAGE_SHIFT;
+	npages = (u32)(shmem->base.size >> PAGE_SHIFT);
+	if (!npages)
+		return -EINVAL;
 
-	shmem = drm_gem_shmem_create(dev, size);
-	if (IS_ERR(shmem))
-		return ERR_CAST(shmem);
-
-	fbo = container_of(shmem, struct fugu_gem_object, base);
-	if (flags & FUGU_GEM_FLAG_WC)
-		shmem->map_wc = true;
-
-	ret = drm_gem_shmem_pin(shmem);
-	if (ret) {
-		drm_gem_object_put(&shmem->base);
-		return ERR_PTR(ret);
-	}
-	fbo->gpu_pinned = true;
-	fbo->npages = npages;
-
-	if (!shmem->map_wc) {
-		for (i = 0; i < npages; i++)
-			clflush_cache_range(page_address(shmem->pages[i]), PAGE_SIZE);
+	if (!fbo->gpu_pinned) {
+		ret = drm_gem_shmem_pin(shmem);
+		if (ret)
+			return ret;
+		fbo->gpu_pinned = true;
+		fbo->npages = npages;
+		if (!shmem->map_wc) {
+			for (i = 0; i < npages; i++)
+				clflush_cache_range(page_address(shmem->pages[i]), PAGE_SIZE);
+		}
 		wmb();
 	}
 
 	mutex_lock(&fdev->mmu_lock);
+	if (fbo->gpu_mapped) {
+		mutex_unlock(&fdev->mmu_lock);
+		return 0;
+	}
 	start_page = bitmap_find_next_zero_area(fdev->va_bitmap, FUGU_HEAP_PAGES,
 						FUGU_DYN_HEAP_START_PAGE, npages, 15UL);
 	if (start_page >= FUGU_HEAP_PAGES) {
 		mutex_unlock(&fdev->mmu_lock);
-		drm_gem_object_put(&shmem->base);
-		return ERR_PTR(-ENOSPC);
+		return -ENOSPC;
 	}
 
 	bitmap_set(fdev->va_bitmap, start_page, npages);
@@ -779,12 +970,42 @@ static struct fugu_gem_object *fugu_gem_alloc_and_map(struct drm_device *dev,
 	}
 	fugu_mmu_flush_pts_locked(fdev, (u32)start_page, npages);
 	fugu_gtt_map_pages_locked(fdev, (u32)start_page, shmem->pages, npages);
-	fbo->gpu_mapped = true;
+	WRITE_ONCE(fbo->gpu_mapped, true);
 	mutex_unlock(&fdev->mmu_lock);
 
 	mutex_lock(&fdev->hw_lock);
-	ret = fugu_send_cmd_locked(fdev, OPEN_ROGUE_CMD_MMU_FLUSH, 0ULL, 0U, 0U);
+	if (fdev->fw_running) {
+		ret = fugu_send_cmd_locked(fdev, OPEN_ROGUE_CMD_MMU_FLUSH, 0ULL, 0U, 0U);
+		if (ret) {
+			mutex_unlock(&fdev->hw_lock);
+			return ret;
+		}
+	}
 	mutex_unlock(&fdev->hw_lock);
+	return 0;
+}
+
+static struct fugu_gem_object *fugu_gem_alloc_and_map(struct drm_device *dev,
+						      size_t size, u32 flags)
+{
+	struct fugu_rgx_device *fdev = to_fugu_dev(dev);
+	struct drm_gem_shmem_object *shmem;
+	struct fugu_gem_object *fbo;
+	int ret;
+
+	if (!size || size > (96ULL << 20))
+		return ERR_PTR(-EINVAL);
+
+	size = PAGE_ALIGN(size);
+	shmem = drm_gem_shmem_create(dev, size);
+	if (IS_ERR(shmem))
+		return ERR_CAST(shmem);
+
+	fbo = container_of(shmem, struct fugu_gem_object, base);
+	if (flags & FUGU_GEM_FLAG_WC)
+		shmem->map_wc = true;
+
+	ret = fugu_gem_ensure_gtt_mapped(fdev, fbo);
 	if (ret) {
 		drm_gem_object_put(&shmem->base);
 		return ERR_PTR(ret);
@@ -806,6 +1027,7 @@ static int fugu_gem_dumb_create(struct drm_file *file, struct drm_device *dev,
 	fbo = fugu_gem_alloc_and_map(dev, size, FUGU_GEM_FLAG_WC);
 	if (IS_ERR(fbo))
 		return PTR_ERR(fbo);
+	fbo->cpu_mapped = true;
 
 	ret = drm_gem_handle_create(file, &fbo->base.base, &args->handle);
 	drm_gem_object_put(&fbo->base.base);
@@ -911,6 +1133,7 @@ static int fugu_ioctl_gem_mmap(struct drm_device *dev, void *data,
 	if (!obj)
 		return -ENOENT;
 
+	to_fugu_gem_obj(obj)->cpu_mapped = true;
 	args->mmap_offset = drm_vma_node_offset_addr(&obj->vma_node);
 	drm_gem_object_put(obj);
 	return 0;
@@ -1261,6 +1484,23 @@ out_unlock:
 }
 
 static const struct drm_ioctl_desc fugu_rgx_ioctls[] = {
+	/* Standard upstream PowerVR DRM 3D/Compute UAPI (0x00..0x0D) */
+	DRM_IOCTL_DEF_DRV(PVR_DEV_QUERY, fugu_pvr_ioctl_dev_query, DRM_RENDER_ALLOW),
+	DRM_IOCTL_DEF_DRV(PVR_CREATE_BO, fugu_pvr_ioctl_create_bo, DRM_RENDER_ALLOW),
+	DRM_IOCTL_DEF_DRV(PVR_GET_BO_MMAP_OFFSET, fugu_pvr_ioctl_get_bo_mmap_offset, DRM_RENDER_ALLOW),
+	DRM_IOCTL_DEF_DRV(PVR_CREATE_VM_CONTEXT, fugu_pvr_ioctl_create_vm_context, DRM_RENDER_ALLOW),
+	DRM_IOCTL_DEF_DRV(PVR_DESTROY_VM_CONTEXT, fugu_pvr_ioctl_destroy_vm_context, DRM_RENDER_ALLOW),
+	DRM_IOCTL_DEF_DRV(PVR_VM_MAP, fugu_pvr_ioctl_vm_map, DRM_RENDER_ALLOW),
+	DRM_IOCTL_DEF_DRV(PVR_VM_UNMAP, fugu_pvr_ioctl_vm_unmap, DRM_RENDER_ALLOW),
+	DRM_IOCTL_DEF_DRV(PVR_CREATE_CONTEXT, fugu_pvr_ioctl_create_context, DRM_RENDER_ALLOW),
+	DRM_IOCTL_DEF_DRV(PVR_DESTROY_CONTEXT, fugu_pvr_ioctl_destroy_context, DRM_RENDER_ALLOW),
+	DRM_IOCTL_DEF_DRV(PVR_CREATE_FREE_LIST, fugu_pvr_ioctl_create_free_list, DRM_RENDER_ALLOW),
+	DRM_IOCTL_DEF_DRV(PVR_DESTROY_FREE_LIST, fugu_pvr_ioctl_destroy_free_list, DRM_RENDER_ALLOW),
+	DRM_IOCTL_DEF_DRV(PVR_CREATE_HWRT_DATASET, fugu_pvr_ioctl_create_hwrt_dataset, DRM_RENDER_ALLOW),
+	DRM_IOCTL_DEF_DRV(PVR_DESTROY_HWRT_DATASET, fugu_pvr_ioctl_destroy_hwrt_dataset, DRM_RENDER_ALLOW),
+	DRM_IOCTL_DEF_DRV(PVR_SUBMIT_JOBS, fugu_pvr_ioctl_submit_jobs, DRM_RENDER_ALLOW),
+
+	/* Private Fugu 2D TLA blitter & scanout UAPI (0x30..0x35) */
 	DRM_IOCTL_DEF_DRV(FUGU_GET_INFO, fugu_ioctl_get_info, DRM_RENDER_ALLOW),
 	DRM_IOCTL_DEF_DRV(FUGU_GEM_CREATE, fugu_ioctl_gem_create, DRM_RENDER_ALLOW),
 	DRM_IOCTL_DEF_DRV(FUGU_GEM_MMAP, fugu_ioctl_gem_mmap, DRM_RENDER_ALLOW),
@@ -1273,7 +1513,10 @@ DEFINE_DRM_GEM_FOPS(fugu_rgx_fops);
 
 static const struct drm_driver fugu_rgx_drm_driver = {
 	.driver_features = DRIVER_GEM | DRIVER_RENDER |
+			   DRIVER_SYNCOBJ | DRIVER_SYNCOBJ_TIMELINE |
 			   DRIVER_MODESET | DRIVER_ATOMIC,
+	.open = fugu_pvr_open,
+	.postclose = fugu_pvr_postclose,
 	.gem_create_object = fugu_gem_create_object,
 	.gem_prime_import = drm_gem_shmem_prime_import_no_map,
 	.dumb_create = fugu_gem_dumb_create,
@@ -1286,6 +1529,66 @@ static const struct drm_driver fugu_rgx_drm_driver = {
 	.major = DRIVER_MAJOR,
 	.minor = DRIVER_MINOR,
 	.patchlevel = DRIVER_PATCHLEVEL,
+};
+
+static ssize_t gpu_freq_mhz_show(struct device *dev,
+				 struct device_attribute *attr, char *buf)
+{
+	int mhz = moorefield_gfx_get_freq_mhz();
+
+	(void)dev;
+	(void)attr;
+	if (mhz < 0)
+		return mhz;
+	return sysfs_emit(buf, "%d\n", mhz);
+}
+
+static ssize_t gpu_freq_mhz_store(struct device *dev,
+				  struct device_attribute *attr,
+				  const char *buf, size_t count)
+{
+	u32 req_mhz, rlzd_mhz = 0;
+	int ret;
+
+	struct pci_dev *pdev = to_pci_dev(dev);
+	struct drm_device *ddev = pci_get_drvdata(pdev);
+	struct fugu_rgx_device *fdev = ddev ? to_fugu_dev(ddev) : NULL;
+
+	(void)attr;
+	ret = kstrtou32(buf, 0, &req_mhz);
+	if (ret)
+		return ret;
+	if (req_mhz < 200U || req_mhz > 533U)
+		return -EINVAL;
+	if (fdev)
+		mutex_lock(&fdev->hw_lock);
+	ret = moorefield_gfx_set_freq_mhz(req_mhz, &rlzd_mhz);
+	if (fdev)
+		mutex_unlock(&fdev->hw_lock);
+	if (ret)
+		return ret;
+	gpu_freq_mhz = rlzd_mhz;
+	return count;
+}
+static DEVICE_ATTR_RW(gpu_freq_mhz);
+
+static ssize_t gpu_freq_available_show(struct device *dev,
+				       struct device_attribute *attr, char *buf)
+{
+	(void)dev;
+	(void)attr;
+	return sysfs_emit(buf, "200 213 266 320 355 400 457 533\n");
+}
+static DEVICE_ATTR_RO(gpu_freq_available);
+
+static struct attribute *fugu_rgx_sysfs_attrs[] = {
+	&dev_attr_gpu_freq_mhz.attr,
+	&dev_attr_gpu_freq_available.attr,
+	NULL,
+};
+
+static const struct attribute_group fugu_rgx_sysfs_group = {
+	.attrs = fugu_rgx_sysfs_attrs,
 };
 
 static void fugu_detect_vdc_pipe(struct fugu_rgx_device *fdev)
@@ -1385,6 +1688,9 @@ static int fugu_rgx_pci_probe(struct pci_dev *pdev,
 	if (ret)
 		goto err_kms_fini;
 
+	if (sysfs_create_group(&pdev->dev.kobj, &fugu_rgx_sysfs_group))
+		dev_warn(&pdev->dev, "failed to create GPU frequency sysfs attributes\n");
+
 	if (enable_kms) {
 		drm_client_setup(&fdev->drm, NULL);
 		if (fdev->irq_registered) {
@@ -1397,7 +1703,7 @@ static int fugu_rgx_pci_probe(struct pci_dev *pdev,
 	}
 
 	dev_info(&pdev->dev,
-		 "Moorefield KMS=%d + PowerVR G6430 2D ready (CORE=0x%08x_%08x GTT@0x%llx stolen@0x%llx pipe=%u irq=%d)\n",
+		 "Moorefield KMS=%d + PowerVR G6430 2D/3D/Compute ready (CORE=0x%08x_%08x GTT@0x%llx stolen@0x%llx pipe=%u irq=%d)\n",
 		 enable_kms, fdev->sh->hw_core_id_hi, fdev->sh->hw_core_id_lo,
 		 (unsigned long long)fdev->gtt_phys_base,
 		 (unsigned long long)fdev->stolen_base,
@@ -1419,6 +1725,7 @@ static void fugu_rgx_pci_remove(struct pci_dev *pdev)
 	struct fugu_rgx_device *fdev = pci_get_drvdata(pdev);
 
 	fugu_hdmi_audio_fini(fdev);
+	sysfs_remove_group(&pdev->dev.kobj, &fugu_rgx_sysfs_group);
 	drm_dev_unregister(&fdev->drm);
 	if (enable_kms) {
 		drm_atomic_helper_shutdown(&fdev->drm);
@@ -1459,4 +1766,4 @@ static struct pci_driver fugu_rgx_pci_driver = {
 module_pci_driver(fugu_rgx_pci_driver);
 
 MODULE_LICENSE("Dual MIT/GPL");
-MODULE_DESCRIPTION("Open-Source Moorefield Atomic KMS + PowerVR G6430 2D TLA Driver");
+MODULE_DESCRIPTION("Open-Source Moorefield Atomic KMS + PowerVR G6430 2D/3D/Compute DRM Driver");

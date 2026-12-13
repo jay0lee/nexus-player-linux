@@ -1,0 +1,895 @@
+diff --git a/src/imagination/common/pvr_device_info.c b/src/imagination/common/pvr_device_info.c
+index 818fc29..e2c6afc 100644
+--- a/src/imagination/common/pvr_device_info.c
++++ b/src/imagination/common/pvr_device_info.c
+@@ -32,6 +32,7 @@
+ #include "pvr_device_info.h"
+ 
+ #include "device_info/g6110.h"
++#include "device_info/g6430.h"
+ #include "device_info/gx6250.h"
+ #include "device_info/gx6650.h"
+ #include "device_info/ge7800.h"
+@@ -48,6 +49,7 @@
+ 
+ static const struct pvr_device_info *device_infos[] = {
+    /* clang-format off */
++   &pvr_device_info_1_72_4_12,
+    &pvr_device_info_4_40_2_51,
+    &pvr_device_info_4_45_2_58,
+    &pvr_device_info_4_46_6_62,
+@@ -84,6 +86,7 @@ int pvr_device_info_init(struct pvr_device_info *info, uint64_t bvnc)
+       return 0
+ 
+    switch (bvnc) {
++      CASE_PACKED_BVNC_DEVICE_INFO(1, 72, 4, 12);
+       CASE_PACKED_BVNC_DEVICE_INFO(4, 40, 2, 51);
+       CASE_PACKED_BVNC_DEVICE_INFO(4, 45, 2, 58);
+       CASE_PACKED_BVNC_DEVICE_INFO(4, 46, 6, 62);
+diff --git a/src/imagination/common/pvr_device_info.h b/src/imagination/common/pvr_device_info.h
+index 832fee7..4c54a66 100644
+--- a/src/imagination/common/pvr_device_info.h
++++ b/src/imagination/common/pvr_device_info.h
+@@ -304,6 +304,7 @@ struct pvr_device_features {
+    bool has_unified_store_depth : 1;
+    bool has_usc_alu_roundingmode_rne : 1;
+    bool has_usc_f16sop_u8 : 1;
++   bool has_usc_sharedsize_128bit_units : 1;
+    bool has_usc_itrsmp : 1;
+    bool has_usc_itrsmp_enhanced : 1;
+    bool has_usc_itr_parallel_instances : 1;
+@@ -485,4 +486,17 @@ static inline const char *pvr_device_arch_to_str(enum pvr_device_arch dev_arch)
+    }
+ }
+ 
++/* Series 6 (1.x) cores encode the pixel/background USC shared allocation
++ * size (TA_STATE_PDS_SIZEINFO2 / CR_PDS_BGRND3_SIZEINFO USC_SHAREDSIZE) in
++ * 128-bit words, while allocations must stay 4x128-bit granular. Convert a
++ * size expressed in the generic 4x128-bit units to the hardware encoding.
++ */
++static inline uint32_t
++pvr_usc_sharedsize_encode(const struct pvr_device_info *dev_info,
++                          uint32_t units)
++{
++   return PVR_HAS_FEATURE(dev_info, usc_sharedsize_128bit_units) ? units * 4U
++                                                                 : units;
++}
++
+ #endif /* PVR_DEVICE_INFO_H */
+diff --git a/src/imagination/pco/pco_isa.py b/src/imagination/pco/pco_isa.py
+index d8e9077..e937888 100644
+--- a/src/imagination/pco/pco_isa.py
++++ b/src/imagination/pco/pco_isa.py
+@@ -410,6 +410,7 @@ fields=[
+    ('mux_2bit_b1', (F_IS0_SEL2, ['mux_1_0_b1'])),
+    ('sbA_3bit_b1', (F_REGBANK, ['sbA_2_1_b1', 'sbA_0_b0'])),
+    ('sA_11bit_b2', (F_UINT11, ['sA_10_8_b2', 'sA_7_6_b1', 'sA_5_0_b0'])),
++   ('sA_8bit_b1', (F_UINT8, ['sA_7_6_b1', 'sA_5_0_b0'])),
+    ('rsvd2', (F_UINT5, ['rsvd2'], 0)),
+ 
+    ('sbB_1bit_b1', (F_REGBANK1, ['sbB_0_b1'])),
+@@ -475,12 +476,11 @@ field_mappings=[
+    ('ext0', 'ext0', 1),
+    ('sel', 'sel', 0),
+    ('ext1', 'ext1', 0),
+-   ('rsvd2', 'rsvd2'),
+ 
+    ('sb0', 'sbA_3bit_b1'),
+-   ('s0', 'sA_11bit_b2'),
++   ('s0', 'sA_8bit_b1'),
+    ('is0', 'mux_2bit_b1'),
+-], data=SrcSpec(False, 3, 11, -1, -1, -1, -1, 2))
++], data=SrcSpec(False, 3, 8, -1, -1, -1, -1, 2))
+ 
+ I_TWO_LO_1B6I_1B5I = bit_struct(
+ name='2lo_1b6i_1b5i',
+@@ -605,11 +605,10 @@ field_mappings=[
+    ('sel', 'sel', 0),
+    ('ext1', 'ext1', 0),
+    ('rsvd1', 'mux_2bit_b1', 0),
+-   ('rsvd2', 'rsvd2'),
+ 
+    ('sb3', 'sbA_3bit_b1'),
+-   ('s3', 'sA_11bit_b2'),
+-], data=SrcSpec(True, 3, 11, -1, -1, -1, -1, -1))
++   ('s3', 'sA_8bit_b1'),
++], data=SrcSpec(True, 3, 8, -1, -1, -1, -1, -1))
+ 
+ I_TWO_UP_1B6I_1B5I = bit_struct(
+ name='2up_1b6i_1b5i',
+diff --git a/src/imagination/pco/pco_map.py b/src/imagination/pco/pco_map.py
+index cca59f8..fe55936 100644
+--- a/src/imagination/pco/pco_map.py
++++ b/src/imagination/pco/pco_map.py
+@@ -1163,7 +1163,7 @@ encode_map(O_TST,
+          ('tst_op', OM_TST_OP_MAIN),
+          ('pwen', ('!pco_ref_is_null', DEST(1))),
+       ], [
+-         (OM_TST_OP_MAIN, '<= PCO_TST_OP_MAIN_NOTEQUAL'),
++         (OM_TST_OP_MAIN, '<= PCO_TST_OP_MAIN_GREATER'),
+          (OM_TST_TYPE_MAIN, '== PCO_TST_TYPE_MAIN_F32'),
+          (OM_PHASE2END, '== false'),
+          (OM_TST_TYPE_MAIN, '== PCO_TST_TYPE_MAIN_F32'),
+@@ -2670,10 +2670,10 @@ group_map(O_MIN,
+       ('rpt', OM_RPT)
+    ]),
+    enc_ops=[
+-      ('0', O_MBYP, ['ft0'], [SRC(0)]),
+-      ('1', O_MBYP, ['ft1'], [SRC(1)]),
+-      ('2_tst', O_TST, ['ftt', '_'], ['is1', 'is2'], [(OM_TST_OP_MAIN, 'less'), (OM_TST_TYPE_MAIN, OM_TST_TYPE_MAIN), (OM_PHASE2END, True)]),
+-      ('2_mov', O_MOVC, [DEST(0), '_'], ['ftt', 'ft0', 'is4', '_', '_'])
++      ('0', O_MBYP, ['ft0'], [SRC(1)]),
++      ('1', O_MBYP, ['ft1'], [SRC(0)]),
++      ('2_tst', O_TST, ['ftt', '_'], ['is1', 'is2'], [(OM_TST_OP_MAIN, 'greater'), (OM_TST_TYPE_MAIN, OM_TST_TYPE_MAIN), (OM_PHASE2END, True)]),
++      ('2_mov', O_MOVC, [DEST(0), '_'], ['ftt', 'ft1', 'is4', '_', '_'])
+    ],
+    srcs=[
+       ('s[0]', ('0', SRC(0)), 's0'),
+@@ -2682,7 +2682,7 @@ group_map(O_MIN,
+    iss=[
+       ('is[1]', 'ft0'),
+       ('is[2]', 'ft1'),
+-      ('is[4]', 'ft1'),
++      ('is[4]', 'ft0'),
+    ],
+    dests=[
+       ('w[0]', ('2_mov', DEST(0)), 'w0'),
+@@ -3048,10 +3048,10 @@ group_map(O_MIN_ATOMIC,
+       ('rpt', OM_RPT)
+    ]),
+    enc_ops=[
+-      ('0', O_MBYP, ['ft0'], [SRC(1)]),
+-      ('1', O_MBYP, ['ft1'], [SRC(0)]),
+-      ('2_tst', O_TST, ['ftt', '_'], ['is1', 'is2'], [(OM_TST_OP_MAIN, 'less'), (OM_TST_TYPE_MAIN, OM_TST_TYPE_MAIN), (OM_PHASE2END, True)]),
+-      ('2_mov', O_MOVC, [DEST(1), DEST(0)], ['ftt', 'ft0', 'is4', 'ft1', 'is5'])
++      ('0', O_MBYP, ['ft0'], [SRC(0)]),
++      ('1', O_MBYP, ['ft1'], [SRC(1)]),
++      ('2_tst', O_TST, ['ftt', '_'], ['is1', 'is2'], [(OM_TST_OP_MAIN, 'greater'), (OM_TST_TYPE_MAIN, OM_TST_TYPE_MAIN), (OM_PHASE2END, True)]),
++      ('2_mov', O_MOVC, [DEST(1), DEST(0)], ['ftt', 'ft1', 'is4', 'ft0', 'is5'])
+    ],
+    srcs=[
+       ('s[0]', ('0', SRC(0)), 's0'),
+@@ -3060,8 +3060,8 @@ group_map(O_MIN_ATOMIC,
+    iss=[
+       ('is[1]', 'ft0'),
+       ('is[2]', 'ft1'),
+-      ('is[4]', 'ft1'),
+-      ('is[5]', 'ft1')
++      ('is[4]', 'ft0'),
++      ('is[5]', 'ft0')
+    ],
+    dests=[
+       ('w[0]', ('2_mov', DEST(0)), 'w0'),
+diff --git a/src/imagination/pco/pco_trans_nir.c b/src/imagination/pco/pco_trans_nir.c
+index ffa56d3..4881662 100644
+--- a/src/imagination/pco/pco_trans_nir.c
++++ b/src/imagination/pco/pco_trans_nir.c
+@@ -3410,6 +3410,101 @@ trans_cmp(trans_ctx *tctx, nir_op op, pco_ref dest, pco_ref src0, pco_ref src1)
+    enum pco_tst_op_main tst_op_main = to_tst_op_main(op);
+    enum pco_tst_type_main tst_type_main = to_tst_type_main(op, src0);
+ 
++   /* Series 6 USC TST only implements tst_op 0..5 (Z, GZ, GEZ, C, E, G);
++    * LT, LE, GE, and NE were added in later Rogue cores. Lower them in terms
++    * of EQUAL and GREATER while preserving IEEE-754 NaN semantics.
++    */
++   if (tst_op_main == PCO_TST_OP_MAIN_LESS ||
++       tst_op_main == PCO_TST_OP_MAIN_LEQUAL) {
++      pco_ref tmp = src0;
++      src0 = src1;
++      src1 = tmp;
++      tst_op_main = (tst_op_main == PCO_TST_OP_MAIN_LESS)
++                       ? PCO_TST_OP_MAIN_GREATER
++                       : PCO_TST_OP_MAIN_GEQUAL;
++   }
++
++   if (tst_op_main == PCO_TST_OP_MAIN_NOTEQUAL) {
++      if (is_scmp(op)) {
++         pco_ref eq = pco_ref_new_ssa(tctx->func, 1, 1);
++         pco_bcmp(&tctx->b,
++                  eq,
++                  src0,
++                  src1,
++                  .tst_op_main = PCO_TST_OP_MAIN_EQUAL,
++                  .tst_type_main = tst_type_main);
++         return pco_bcsel(&tctx->b, dest, eq, pco_zero, pco_fone);
++      }
++
++      pco_ref eq = pco_ref_new_ssa(tctx->func, pco_ref_get_bits(dest), 1);
++      pco_bcmp(&tctx->b,
++               eq,
++               src0,
++               src1,
++               .tst_op_main = PCO_TST_OP_MAIN_EQUAL,
++               .tst_type_main = tst_type_main);
++      return pco_logical(&tctx->b,
++                         dest,
++                         pco_ref_null(),
++                         eq,
++                         pco_ref_null(),
++                         pco_zero,
++                         .logiop = PCO_LOGIOP_XNOR);
++   }
++
++   if (tst_op_main == PCO_TST_OP_MAIN_GEQUAL) {
++      if (tst_type_main == PCO_TST_TYPE_MAIN_F32) {
++         unsigned bbits = is_scmp(op) ? 1 : pco_ref_get_bits(dest);
++         pco_ref gt = pco_ref_new_ssa(tctx->func, bbits, 1);
++         pco_ref eq = pco_ref_new_ssa(tctx->func, bbits, 1);
++         pco_bcmp(&tctx->b,
++                  gt,
++                  src0,
++                  src1,
++                  .tst_op_main = PCO_TST_OP_MAIN_GREATER,
++                  .tst_type_main = PCO_TST_TYPE_MAIN_F32);
++         pco_bcmp(&tctx->b,
++                  eq,
++                  src0,
++                  src1,
++                  .tst_op_main = PCO_TST_OP_MAIN_EQUAL,
++                  .tst_type_main = PCO_TST_TYPE_MAIN_F32);
++         if (is_scmp(op)) {
++            pco_ref ge = pco_ref_new_ssa(tctx->func, 1, 1);
++            pco_logical(&tctx->b,
++                        ge,
++                        pco_ref_null(),
++                        gt,
++                        pco_ref_null(),
++                        eq,
++                        .logiop = PCO_LOGIOP_OR);
++            return pco_bcsel(&tctx->b, dest, ge, pco_fone, pco_zero);
++         }
++         return pco_logical(&tctx->b,
++                            dest,
++                            pco_ref_null(),
++                            gt,
++                            pco_ref_null(),
++                            eq,
++                            .logiop = PCO_LOGIOP_OR);
++      }
++
++      pco_ref lt = pco_ref_new_ssa(tctx->func, pco_ref_get_bits(dest), 1);
++      pco_bcmp(&tctx->b,
++               lt,
++               src1,
++               src0,
++               .tst_op_main = PCO_TST_OP_MAIN_GREATER,
++               .tst_type_main = tst_type_main);
++      return pco_logical(&tctx->b,
++                         dest,
++                         pco_ref_null(),
++                         lt,
++                         pco_ref_null(),
++                         pco_zero,
++                         .logiop = PCO_LOGIOP_XNOR);
++   }
++
+    return is_scmp(op)
+              ? pco_scmp(&tctx->b, dest, src0, src1, .tst_op_main = tst_op_main)
+              : pco_bcmp(&tctx->b,
+diff --git a/src/imagination/pdsc/pdsc_precomp.c b/src/imagination/pdsc/pdsc_precomp.c
+index fbeb16e..1a40449 100644
+--- a/src/imagination/pdsc/pdsc_precomp.c
++++ b/src/imagination/pdsc/pdsc_precomp.c
+@@ -62,6 +62,7 @@ struct pdsc_precomp_info {
+ static const struct pdsc_precomp_info pdsc_precomp_infos[] = {
+    PRECOMP(compute_shader, 0),
+    PRECOMP(descriptor, 0),
++   PRECOMP(descriptor_vdm, 0),
+    PRECOMP_ALIGNS(draw_indirect, 0),
+    PRECOMP_ALIGNS(draw_indexed_indirect, 0),
+    PRECOMP(fence, 0),
+diff --git a/src/imagination/pdsc/programs/pdsc_descriptor.c b/src/imagination/pdsc/programs/pdsc_descriptor.c
+index 8a9703d..a40e976 100644
+--- a/src/imagination/pdsc/programs/pdsc_descriptor.c
++++ b/src/imagination/pdsc/programs/pdsc_descriptor.c
+@@ -75,6 +75,50 @@ pdsc_program *pdsc_descriptor_gen(void *mem_ctx, enum pdsc_feature features)
+                  false,
+                  .mods.end = i == (PDSC_DESCRIPTOR_PROGRAM_MAX_BUFFERS - 1));
+    }
++   pdsc_halt(p);
++
++   return p;
++}
++
++
++pdsc_program *pdsc_descriptor_vdm_gen(void *mem_ctx, enum pdsc_feature features)
++{
++   pdsc_program *p = pdsc_program_create(mem_ctx, features, "descriptor_vdm");
++
++   DECL_PTEMP64(p, zero64, 15);
++   pdsc_zero64(p, zero64);
++
++   for (unsigned i = 0; i < PDSC_DESCRIPTOR_PROGRAM_MAX_BUFFERS; i++) {
++      ALLOC_CONST64(p, addr, PVR_DESCRIPTOR_PATCH_ID_BUFFER_SRC0(i));
++      pdsc_cmp(p, zero64, addr, .cop = PDSC_COP_EQ);
++      pdsc_instr_t halt = pdsc_branch_push(p, PDSC_PRED_P0, true);
++      {
++         pdsc_instr_t cmp =
++            pdsc_cmp(p,
++                     zero64,
++                     pdsc_ref_null(),
++                     .cop = PDSC_COP_NE);
++         pdsc_instr_t not_p0 = pdsc_branch_push(p, PDSC_PRED_P0, true);
++         {
++            pdsc_instr_t doutu = pdsc_doutu(p,
++                                            PVR_DESCRIPTOR_PATCH_ID_SEC_DOUTU,
++                                            false,
++                                            .mods.cc = true);
++            pdsc_src_set(p, cmp, 1, pdsc_src_get(p, doutu, 0));
++         }
++         pdsc_branch_pop(p, not_p0);
++
++         pdsc_halt(p);
++      }
++      pdsc_branch_pop(p, halt);
++
++      pdsc_doutd(p,
++                 PVR_DESCRIPTOR_PATCH_ID_BUFFER_SRC0(i),
++                 PVR_DESCRIPTOR_PATCH_ID_BUFFER_SRC1(i),
++                 false,
++                 .mods.end = i == (PDSC_DESCRIPTOR_PROGRAM_MAX_BUFFERS - 1));
++   }
++   pdsc_halt(p);
+ 
+    return p;
+ }
+diff --git a/src/imagination/pdsc/programs/pdsc_descriptor.h b/src/imagination/pdsc/programs/pdsc_descriptor.h
+index aaeb5ca..1c0b4bf 100644
+--- a/src/imagination/pdsc/programs/pdsc_descriptor.h
++++ b/src/imagination/pdsc/programs/pdsc_descriptor.h
+@@ -13,8 +13,9 @@ typedef struct _pdsc_program pdsc_program;
+ enum pdsc_feature;
+ 
+ pdsc_program *pdsc_descriptor_gen(void *mem_ctx, enum pdsc_feature features);
++pdsc_program *pdsc_descriptor_vdm_gen(void *mem_ctx, enum pdsc_feature features);
+ 
+-#define PDSC_DESCRIPTOR_PROGRAM_MAX_BUFFERS 32
++#define PDSC_DESCRIPTOR_PROGRAM_MAX_BUFFERS 16
+ 
+ struct pdsc_descriptor_arguments {
+    struct {
+diff --git a/src/imagination/pdsc/programs/pdsc_draw_indirect.c b/src/imagination/pdsc/programs/pdsc_draw_indirect.c
+index 6d4e7ec..10ee7d4 100644
+--- a/src/imagination/pdsc/programs/pdsc_draw_indirect.c
++++ b/src/imagination/pdsc/programs/pdsc_draw_indirect.c
+@@ -203,6 +203,7 @@ pdsc_draw_indirect_gen(void *mem_ctx, enum pdsc_feature features, uint8_t align)
+            false);
+    pdsc_wdf(p);
+    pdsc_doutv(p, pdsc_ref_lo32(zero), .end = true);
++   pdsc_halt(p);
+    return p;
+ }
+ 
+@@ -317,6 +318,7 @@ static pdsc_program *pdsc_draw_indexed_indirect_gen(void *mem_ctx,
+            false);
+    pdsc_wdf(p);
+    pdsc_doutv(p, pdsc_ref_lo32(zero), .end = true);
++   pdsc_halt(p);
+    return p;
+ }
+ 
+diff --git a/src/imagination/pdsc/programs/pdsc_texture_uniform.c b/src/imagination/pdsc/programs/pdsc_texture_uniform.c
+index a89537d..82d8392 100644
+--- a/src/imagination/pdsc/programs/pdsc_texture_uniform.c
++++ b/src/imagination/pdsc/programs/pdsc_texture_uniform.c
+@@ -29,6 +29,7 @@ pdsc_program *pdsc_texture_uniform_gen(void *mem_ctx,
+               PVR_TEXTURE_UNIFORM_PATCH_ID_TEXTURE_DOUTD_SRC1,
+               false,
+               .mods.end = true);
++   pdsc_halt(p);
+ 
+    return p;
+ }
+diff --git a/src/imagination/pdsc/programs/pdsc_vertex.c b/src/imagination/pdsc/programs/pdsc_vertex.c
+index b1dc89e..6848219 100644
+--- a/src/imagination/pdsc/programs/pdsc_vertex.c
++++ b/src/imagination/pdsc/programs/pdsc_vertex.c
+@@ -147,6 +147,7 @@ pdsc_program *pdsc_vertex_shader_sa_gen(void *mem_ctx,
+               PVR_VERTEX_SHADER_SA_ID_DMA_CTRL,
+               false);
+    pdsc_doutu(p, PVR_VERTEX_SHADER_SA_ID_DOUTU, false, .mods.end = true);
++   pdsc_halt(p);
+    return p;
+ }
+ 
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 44e767b..6f2b85c 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -1008,8 +1008,8 @@ static void pvr_pds_bgnd_pack_state(
+ 
+    pvr_csb_pack (&pds_reg_values[2], CR_PDS_BGRND3_SIZEINFO, value) {
+       value.usc_sharedsize =
+-         DIV_ROUND_UP(load_op->const_shareds_count,
+-                      ROGUE_CR_PDS_BGRND3_SIZEINFO_USC_SHAREDSIZE_UNIT_SIZE);
++         pvr_usc_sharedsize_encode(&cmd_buffer->device->pdevice->dev_info, DIV_ROUND_UP(load_op->const_shareds_count,
++                      ROGUE_CR_PDS_BGRND3_SIZEINFO_USC_SHAREDSIZE_UNIT_SIZE));
+       value.pds_texturestatesize = DIV_ROUND_UP(
+          load_op_program->data_size,
+          ROGUE_CR_PDS_BGRND3_SIZEINFO_PDS_TEXTURESTATESIZE_UNIT_SIZE);
+@@ -1126,12 +1126,9 @@ static void pvr_setup_pbe_state(
+ 
+    /* Setup surface parameters. */
+ 
+-   if (PVR_HAS_FEATURE(dev_info, usc_f16sop_u8)) {
+-      with_packed_usc_channel = vk_format_is_unorm(iview->vk.format) ||
+-                                vk_format_is_snorm(iview->vk.format);
+-   } else {
+-      with_packed_usc_channel = false;
+-   }
++   /* PCO and clear_attach always pack 8-bit UNORM/SNORM outputs into U8888 (8_PER_CHANNEL). */
++   with_packed_usc_channel = vk_format_is_unorm(iview->vk.format) ||
++                             vk_format_is_snorm(iview->vk.format);
+ 
+    swizzle = pvr_get_format_swizzle(iview->vk.format);
+    memcpy(surface_params.swizzle, swizzle, sizeof(surface_params.swizzle));
+@@ -3870,8 +3867,8 @@ static VkResult pvr_cs_write_load_op_for_view(struct pvr_cmd_buffer *cmd_buffer,
+                  TA_STATE_PDS_SIZEINFO2,
+                  sizeinfo2) {
+       sizeinfo2.usc_sharedsize =
+-         DIV_ROUND_UP(load_op->const_shareds_count,
+-                      ROGUE_TA_STATE_PDS_SIZEINFO2_USC_SHAREDSIZE_UNIT_SIZE);
++         pvr_usc_sharedsize_encode(&device->pdevice->dev_info, DIV_ROUND_UP(load_op->const_shareds_count,
++                      ROGUE_TA_STATE_PDS_SIZEINFO2_USC_SHAREDSIZE_UNIT_SIZE));
+    }
+ 
+    /* Dummy coefficient loading program. */
+@@ -5740,7 +5737,10 @@ static VkResult pvr_setup_descriptor_mappings(
+       break;
+    }
+ 
+-   pdsc_program *p = cmd_buffer->device->pdsc_precomp_programs.descriptor;
++   pdsc_program *p =
++      (stage == PVR_STAGE_ALLOCATION_VERTEX_GEOMETRY)
++         ? cmd_buffer->device->pdsc_precomp_programs.descriptor_vdm
++         : cmd_buffer->device->pdsc_precomp_programs.descriptor;
+ 
+    struct pdsc_descriptor_arguments args = { 0 };
+ 
+@@ -6728,12 +6728,12 @@ pvr_emit_dirty_pds_state(const struct pvr_cmd_buffer *const cmd_buffer,
+ 
+       state0.pds_data_size =
+          DIV_ROUND_UP(pdsc_program_data_size(
+-                         cmd_buffer->device->pdsc_precomp_programs.descriptor),
++                         cmd_buffer->device->pdsc_precomp_programs.descriptor_vdm),
+                       ROGUE_VDMCTRL_PDS_STATE0_PDS_DATA_SIZE_UNIT_SIZE);
+ 
+       state0.pds_temp_size =
+          DIV_ROUND_UP(pdsc_program_temps_used(
+-                         cmd_buffer->device->pdsc_precomp_programs.descriptor),
++                         cmd_buffer->device->pdsc_precomp_programs.descriptor_vdm),
+                       ROGUE_VDMCTRL_PDS_STATE0_PDS_TEMP_SIZE_UNIT_SIZE);
+    }
+ 
+@@ -6749,7 +6749,7 @@ pvr_emit_dirty_pds_state(const struct pvr_cmd_buffer *const cmd_buffer,
+ 
+    pvr_csb_emit (csb, VDMCTRL_PDS_STATE2, state2) {
+       state2.pds_code_addr = PVR_DEV_ADDR(
+-         cmd_buffer->device->pdsc_precomp_programs.descriptor_code.code_offset);
++         cmd_buffer->device->pdsc_precomp_programs.descriptor_vdm_code.code_offset);
+    }
+ 
+    pvr_csb_clear_relocation_mark(csb);
+@@ -7668,7 +7668,7 @@ pvr_setup_fragment_state_pointers(struct pvr_cmd_buffer *const cmd_buffer,
+    ppp_state->pds.size_info2 &= size_info_mask;
+ 
+    pvr_csb_pack (&size_info2, TA_STATE_PDS_SIZEINFO2, info2) {
+-      info2.usc_sharedsize = usc_shared_size;
++      info2.usc_sharedsize = pvr_usc_sharedsize_encode(&pdevice->dev_info, usc_shared_size);
+    }
+ 
+    ppp_state->pds.size_info2 |= size_info2;
+diff --git a/src/imagination/vulkan/pvr_arch_device.c b/src/imagination/vulkan/pvr_arch_device.c
+index ce27d59..b7d0b6f 100644
+--- a/src/imagination/vulkan/pvr_arch_device.c
++++ b/src/imagination/vulkan/pvr_arch_device.c
+@@ -550,6 +550,7 @@ pvr_device_finish_pdsc_precomp_programs(struct pvr_device *device)
+    finish(kick_usc);
+    finish(fence_terminate);
+    finish(fence);
++   finish(descriptor_vdm);
+    finish(descriptor);
+    finish(compute_shader);
+ 
+@@ -647,6 +648,7 @@ static VkResult pvr_device_init_pdsc_precomp_programs(struct pvr_device *device)
+ 
+    upload(compute_shader);
+    upload(descriptor);
++   upload(descriptor_vdm);
+    upload(fence);
+    upload(fence_terminate);
+    upload(kick_usc);
+diff --git a/src/imagination/vulkan/pvr_arch_job_common.c b/src/imagination/vulkan/pvr_arch_job_common.c
+index f420deb..33f038d 100644
+--- a/src/imagination/vulkan/pvr_arch_job_common.c
++++ b/src/imagination/vulkan/pvr_arch_job_common.c
+@@ -424,7 +424,7 @@ void pvr_arch_setup_tiles_in_flight(
+        * requested a large allocation of local memory.
+        */
+       if (max_tiles_in_flight > 0U) {
+-         isp_tiles_in_flight = MIN2(usc_tiles_in_flight, max_tiles_in_flight);
++         isp_tiles_in_flight = MIN2(isp_tiles_in_flight, max_tiles_in_flight);
+ 
+          if (PVR_HAS_FEATURE(dev_info, roguexe)) {
+             if (tile_size_x == 16) {
+@@ -484,6 +484,10 @@ void pvr_arch_setup_tiles_in_flight(
+           * partitions available.
+           */
+          reg.partition_mask = (1 << max_partitions) - 1;
++      } else if (pvr_get_packed_bvnc(dev_info) == PVR_BVNC_PACK(1, 72, 4, 12)) {
++         uint32_t g6430_parts = MIN2(partitions_available, 3U);
++         reg.enable_4th_partition = false;
++         reg.partition_mask = (1U << g6430_parts) - 1U;
+       } else {
+          reg.enable_4th_partition = true;
+ 
+diff --git a/src/imagination/vulkan/pvr_arch_job_render.c b/src/imagination/vulkan/pvr_arch_job_render.c
+index 5b71bf4..19837d9 100644
+--- a/src/imagination/vulkan/pvr_arch_job_render.c
++++ b/src/imagination/vulkan/pvr_arch_job_render.c
+@@ -1101,7 +1101,9 @@ static void pvr_frag_state_stream_init(struct pvr_render_ctx *ctx,
+        *  - zload_format is set to a sensible default above, and
+        *  - job->depth_clear_value is set to a sensible default in that case.
+        */
+-      switch (zload_format) {
++      if (!PVR_HAS_ENHANCEMENT(dev_info, 42307)) {
++         value.value = fui(depth_clear);
++      } else switch (zload_format) {
+       case ROGUE_CR_ZLS_FORMAT_TYPE_F32Z:
+       case ROGUE_CR_ZLS_FORMAT_TYPE_F64Z:
+          value.value = fui(depth_clear);
+diff --git a/src/imagination/vulkan/pvr_arch_job_transfer.c b/src/imagination/vulkan/pvr_arch_job_transfer.c
+index 7a36ea9..f25b2b1 100644
+--- a/src/imagination/vulkan/pvr_arch_job_transfer.c
++++ b/src/imagination/vulkan/pvr_arch_job_transfer.c
+@@ -570,8 +570,8 @@ static inline void pvr_setup_hwbg_object(const struct pvr_device_info *dev_info,
+ 
+    pvr_csb_pack (&regs->pds_bgnd3_sizeinfo, CR_PDS_BGRND3_SIZEINFO, reg) {
+       reg.usc_sharedsize =
+-         DIV_ROUND_UP(state->common_ptr,
+-                      ROGUE_CR_PDS_BGRND3_SIZEINFO_USC_SHAREDSIZE_UNIT_SIZE);
++         pvr_usc_sharedsize_encode(dev_info, DIV_ROUND_UP(state->common_ptr,
++                      ROGUE_CR_PDS_BGRND3_SIZEINFO_USC_SHAREDSIZE_UNIT_SIZE));
+ 
+       assert(!(state->uniform_data_size &
+                (ROGUE_CR_PDS_BGRND3_SIZEINFO_PDS_UNIFORMSIZE_UNIT_SIZE - 1)));
+@@ -1054,16 +1054,40 @@ static VkResult pvr_pbe_setup_emit(const struct pvr_transfer_cmd *transfer_cmd,
+    VkResult result;
+ 
+    struct pvr_winsys_transfer_regs *regs = &state->regs;
+-   pdsc_program *pixel_event = device->pdsc_precomp_programs.pixel_event;
++   pdsc_program *pixel_event = device->pdsc_precomp_programs.pixel_event_eor;
++   const uint32_t cache_line_size =
++      64U;
++   struct pvr_suballoc_bo *usc_eot_bo = NULL;
+    struct pvr_pds_upload pds_upload;
++   struct pvr_eot_props eot_props = {
++      .emit_count = rt_count,
++      .shared_words = false,
++      .state_words = pbe_setup_words,
++   };
++   uint32_t usc_temp_count;
++   pco_shader *eot;
+    pvr_dev_addr_t addr;
+-   addr.addr = ctx->usc_eot_bos[rt_count - 1U]->dev_addr.addr -
+-               device->heaps.usc_heap->base_addr.addr;
+ 
+-   /* Precondition, make sure to use a valid index for ctx->usc_eot_bos. */
+    assert(rt_count <= ARRAY_SIZE(ctx->usc_eot_bos));
+    assert(rt_count > 0U);
+ 
++   eot = pvr_usc_eot(device->pdevice->pco_ctx,
++                     &eot_props,
++                     &device->pdevice->dev_info);
++   usc_temp_count = pco_shader_data(eot)->common.temps;
++
++   result = pvr_gpu_upload_usc(device,
++                               pco_shader_binary_data(eot),
++                               pco_shader_binary_size(eot),
++                               MAX2(4U, cache_line_size),
++                               &usc_eot_bo);
++   ralloc_free(eot);
++   if (result != VK_SUCCESS)
++      return result;
++
++   list_add(&usc_eot_bo->link, &transfer_cmd->cmd_buffer->bo_list);
++   addr.addr = usc_eot_bo->dev_addr.addr - device->heaps.usc_heap->base_addr.addr;
++
+    result = pvr_arch_cmd_buffer_upload_pds(transfer_cmd->cmd_buffer,
+                                            pdsc_program_data(pixel_event),
+                                            pdsc_program_data_size(pixel_event) /
+@@ -1079,17 +1103,11 @@ static VkResult pvr_pbe_setup_emit(const struct pvr_transfer_cmd *transfer_cmd,
+ 
+    uint32_t *pds_data = pvr_bo_suballoc_get_map_addr(pds_upload.pvr_bo);
+ 
+-   uint64_t emit_words[3];
+-   for (uint32_t rt = 0; rt < rt_count; rt++) {
+-      emit_words[rt] = ((uint64_t)pbe_setup_words[rt * 2 + 1]) << 32 |
+-                       pbe_setup_words[rt * 2];
+-   }
+-
+    pdsc_patch_pixel_event(pixel_event,
+-                          ctx->usc_eot_usc_temps[rt_count - 1U],
++                          usc_temp_count,
+                           addr.addr,
+-                          rt_count,
+-                          emit_words,
++                          0,
++                          NULL,
+                           pds_data);
+ 
+    pvr_csb_pack (&regs->event_pixel_pds_info, CR_EVENT_PIXEL_PDS_INFO, reg) {
+@@ -1098,7 +1116,7 @@ static VkResult pvr_pbe_setup_emit(const struct pvr_transfer_cmd *transfer_cmd,
+          DIV_ROUND_UP(pdsc_program_data_size(pixel_event) / sizeof(uint32_t),
+                       ROGUE_CR_EVENT_PIXEL_PDS_INFO_CONST_SIZE_UNIT_SIZE);
+       reg.usc_sr_size =
+-         DIV_ROUND_UP(rt_count * PVR_STATE_PBE_DWORDS,
++         DIV_ROUND_UP(PVR_STATE_PBE_DWORDS,
+                       ROGUE_CR_EVENT_PIXEL_PDS_INFO_USC_SR_SIZE_UNIT_SIZE);
+    }
+ 
+@@ -1108,7 +1126,7 @@ static VkResult pvr_pbe_setup_emit(const struct pvr_transfer_cmd *transfer_cmd,
+ 
+    pvr_csb_pack (&regs->event_pixel_pds_code, CR_EVENT_PIXEL_PDS_CODE, reg) {
+       reg.addr = PVR_DEV_ADDR(
+-         device->pdsc_precomp_programs.pixel_event_code.code_offset);
++         device->pdsc_precomp_programs.pixel_event_eor_code.code_offset);
+    }
+ 
+    return VK_SUCCESS;
+@@ -3256,9 +3274,9 @@ static void pvr_isp_prim_block_pds_state(const struct pvr_device_info *dev_info,
+ 
+    pvr_csb_pack (cs_ptr, TA_STATE_PDS_SIZEINFO2, info) {
+       info.usc_sharedsize =
+-         ALIGN_POT(state->common_ptr,
++         pvr_usc_sharedsize_encode(dev_info, ALIGN_POT(state->common_ptr,
+                    ROGUE_TA_STATE_PDS_SIZEINFO2_USC_SHAREDSIZE_UNIT_SIZE) /
+-         ROGUE_TA_STATE_PDS_SIZEINFO2_USC_SHAREDSIZE_UNIT_SIZE;
++         ROGUE_TA_STATE_PDS_SIZEINFO2_USC_SHAREDSIZE_UNIT_SIZE);
+       info.pds_tri_merge_disable = !PVR_HAS_ENHANCEMENT(dev_info, 42307);
+       info.pds_batchnum = 0U;
+    }
+diff --git a/src/imagination/vulkan/pvr_arch_spm.c b/src/imagination/vulkan/pvr_arch_spm.c
+index 2fb9c06..b70f035 100644
+--- a/src/imagination/vulkan/pvr_arch_spm.c
++++ b/src/imagination/vulkan/pvr_arch_spm.c
+@@ -842,8 +842,8 @@ VkResult pvr_arch_spm_init_bgobj_state(
+                  value) {
+       /* clang-format on */
+       value.usc_sharedsize =
+-         DIV_ROUND_UP(consts_buffer_size,
+-                      ROGUE_CR_PDS_BGRND3_SIZEINFO_USC_SHAREDSIZE_UNIT_SIZE);
++         pvr_usc_sharedsize_encode(&device->pdevice->dev_info, DIV_ROUND_UP(consts_buffer_size,
++                      ROGUE_CR_PDS_BGRND3_SIZEINFO_USC_SHAREDSIZE_UNIT_SIZE));
+       value.pds_texturestatesize = DIV_ROUND_UP(
+          pdsc_program_data_size(texture_uniform),
+          ROGUE_CR_PDS_BGRND3_SIZEINFO_PDS_TEXTURESTATESIZE_UNIT_SIZE);
+diff --git a/src/imagination/vulkan/pvr_device.h b/src/imagination/vulkan/pvr_device.h
+index 36c6bad..1b54576 100644
+--- a/src/imagination/vulkan/pvr_device.h
++++ b/src/imagination/vulkan/pvr_device.h
+@@ -150,6 +150,9 @@ struct pvr_device {
+       pdsc_program *descriptor;
+       struct pvr_pds_upload descriptor_code;
+ 
++      pdsc_program *descriptor_vdm;
++      struct pvr_pds_upload descriptor_vdm_code;
++
+       pdsc_program *draw_indirect[4];
+       struct pvr_pds_upload draw_indirect_code[4];
+ 
+diff --git a/src/imagination/vulkan/pvr_instance.c b/src/imagination/vulkan/pvr_instance.c
+index 9bc32be..8ad3d7b 100644
+--- a/src/imagination/vulkan/pvr_instance.c
++++ b/src/imagination/vulkan/pvr_instance.c
+@@ -109,7 +109,8 @@ pvr_drm_device_is_compatible(drmDevicePtr drm_dev)
+       return false;
+    }
+ 
+-   is_pvr = !strcmp(version->name, PVR_DRM_DRIVER_NAME);
++   is_pvr = !strcmp(version->name, PVR_DRM_DRIVER_NAME) ||
++            !strcmp(version->name, "fugu_rgx");
+ 
+ #if defined(PVR_SUPPORT_SERVICES_DRIVER)
+    is_pvr |= !strcmp(version->name, PVR_SRV_DRIVER_NAME);
+@@ -210,7 +211,8 @@ pvr_physical_device_enumerate(struct vk_instance *const vk_instance)
+    for (int i = 0; i < num_drm_devices; i++) {
+       drmDevice *const drm_dev = drm_devices[i];
+ 
+-      if (drm_dev->bustype != DRM_BUS_PLATFORM)
++      if (drm_dev->bustype != DRM_BUS_PLATFORM &&
++          drm_dev->bustype != DRM_BUS_PCI)
+          continue;
+ 
+       if (!(drm_dev->available_nodes & BITFIELD_BIT(DRM_NODE_RENDER)))
+@@ -236,7 +238,8 @@ pvr_physical_device_enumerate(struct vk_instance *const vk_instance)
+    for (int i = 0; i < num_drm_devices; i++) {
+       drmDevice *const drm_dev = drm_devices[i];
+ 
+-      if (drm_dev->bustype != DRM_BUS_PLATFORM)
++      if (drm_dev->bustype != DRM_BUS_PLATFORM &&
++          drm_dev->bustype != DRM_BUS_PCI)
+          continue;
+ 
+       if (!(drm_dev->available_nodes & BITFIELD_BIT(DRM_NODE_PRIMARY)))
+@@ -274,10 +277,12 @@ pvr_physical_device_enumerate(struct vk_instance *const vk_instance)
+    if (PVR_IS_DEBUG_SET(INFO)) {
+       pvr_physical_device_dump_info(
+          pdevice,
+-         drm_display_device
++         (drm_display_device && drm_display_device->bustype == DRM_BUS_PLATFORM)
+             ? drm_display_device->deviceinfo.platform->compatible
+             : NULL,
+-         drm_render_device->deviceinfo.platform->compatible);
++         (drm_render_device->bustype == DRM_BUS_PLATFORM)
++            ? drm_render_device->deviceinfo.platform->compatible
++            : NULL);
+    }
+ 
+    list_add(&pdevice->vk.link, &vk_instance->physical_devices.list);
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index 6e3797c..43857a9 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -1152,6 +1152,7 @@ static bool pvr_device_is_conformant(const struct pvr_device_info *info)
+ {
+    const uint64_t bvnc = pvr_get_packed_bvnc(info);
+    switch (bvnc) {
++   case PVR_BVNC_PACK(1, 72, 4, 12):
+    case PVR_BVNC_PACK(36, 52, 104, 182):
+    case PVR_BVNC_PACK(36, 53, 104, 796):
+       return true;
+diff --git a/src/imagination/vulkan/pvr_wsi.c b/src/imagination/vulkan/pvr_wsi.c
+index 55132ab..6e4b7d4 100644
+--- a/src/imagination/vulkan/pvr_wsi.c
++++ b/src/imagination/vulkan/pvr_wsi.c
+@@ -58,7 +58,10 @@ static bool pvr_can_present_on_device(VkPhysicalDevice pdevice, int fd)
+       return false;
+    /* Allow on-device presentation for all devices with bus type PLATFORM.
+     * Other device types such as PCI or USB should use the PRIME blit path. */
+-   bool match = device->bustype == DRM_BUS_PLATFORM;
++   bool match = device->bustype == DRM_BUS_PLATFORM ||
++                (device->bustype == DRM_BUS_PCI &&
++                 device->deviceinfo.pci->vendor_id == 0x8086 &&
++                 device->deviceinfo.pci->device_id == 0x1480);
+ 
+    drmFreeDevice(&device);
+ 
+diff --git a/src/imagination/vulkan/rogue/pvr_blit.c b/src/imagination/vulkan/rogue/pvr_blit.c
+index c141ec2..363ca20 100644
+--- a/src/imagination/vulkan/rogue/pvr_blit.c
++++ b/src/imagination/vulkan/rogue/pvr_blit.c
+@@ -1894,8 +1894,8 @@ static VkResult pvr_clear_color_attachment_static(
+                  TA_STATE_PDS_SIZEINFO2,
+                  sizeinfo2) {
+       sizeinfo2.usc_sharedsize =
+-         DIV_ROUND_UP(_PVR_CLEAR_ATTACH_DATA_COUNT,
+-                      ROGUE_TA_STATE_PDS_SIZEINFO2_USC_SHAREDSIZE_UNIT_SIZE);
++         pvr_usc_sharedsize_encode(&device->pdevice->dev_info, DIV_ROUND_UP(_PVR_CLEAR_ATTACH_DATA_COUNT,
++                      ROGUE_TA_STATE_PDS_SIZEINFO2_USC_SHAREDSIZE_UNIT_SIZE));
+    }
+ 
+    /* Dummy coefficient loading program. */
+diff --git a/src/imagination/vulkan/winsys/pvr_winsys.c b/src/imagination/vulkan/winsys/pvr_winsys.c
+index fad26f3..79749b2 100644
+--- a/src/imagination/vulkan/winsys/pvr_winsys.c
++++ b/src/imagination/vulkan/winsys/pvr_winsys.c
+@@ -95,7 +95,8 @@ VkResult pvr_winsys_create(const char *render_path,
+       goto err_close_display_fd;
+    }
+ 
+-   if (strcmp(version->name, PVR_DRM_DRIVER_NAME) == 0) {
++   if (strcmp(version->name, PVR_DRM_DRIVER_NAME) == 0 ||
++       strcmp(version->name, "fugu_rgx") == 0) {
+       result = pvr_drm_winsys_create(render_fd, display_fd, version, alloc, ws_out);
+ #if defined(PVR_SUPPORT_SERVICES_DRIVER)
+    } else if (strcmp(version->name, PVR_SRV_DRIVER_NAME) == 0) {
+diff --git a/src/imagination/common/device_info/g6430.h b/src/imagination/common/device_info/g6430.h
+new file mode 100644
+index 0000000..5ae5345
+--- /dev/null
++++ b/src/imagination/common/device_info/g6430.h
+@@ -0,0 +1,103 @@
++/*
++ * Copyright © 2026 Nexus Player Linux Contributors
++ *
++ * SPDX-License-Identifier: MIT
++ */
++
++#ifndef G6430_H
++#define G6430_H
++
++#include <stdbool.h>
++
++#include "pvr_device_info.h"
++
++#define PVR_DEVICE_IDENT_1_V_4_12 \
++   .device_id = 0x6430, .series_name = "Rogue", \
++   .public_name = "G6430", .arch = PVR_DEVICE_ARCH_ROGUE
++
++static const struct pvr_device_features pvr_device_features_1_V_4_12 = {
++   .has_common_store_size_in_dwords = true,
++   .has_compute = true,
++   .has_compute_overlap = true,
++   .has_gs_rta_support = true,
++   .has_isp_max_tiles_in_flight = true,
++   .has_isp_samples_per_pixel = true,
++   .has_max_instances_per_pds_task = true,
++   .has_max_multisample = true,
++   .has_max_partitions = true,
++   .has_max_usc_tasks = true,
++   .has_num_clusters = true,
++   .has_num_raster_pipes = true,
++   .has_pbe_filterable_f16 = true,
++   .has_slc_cache_line_size_bits = true,
++   .has_tile_size_x = true,
++   .has_tile_size_y = true,
++   .has_tpu_parallel_instances = true,
++   .has_transform_feedback_query_bits = true,
++   .has_unified_store_depth = true,
++   .has_usc_itr_parallel_instances = true,
++   .has_usc_min_output_registers_per_pix = true,
++   .has_usc_sharedsize_128bit_units = true,
++   .has_usc_slots = true,
++   .has_uvs_banks = true,
++   .has_uvs_pba_entries = true,
++   .has_uvs_vtx_entries = true,
++   .has_vdm_cam_size = true,
++
++   .common_store_size_in_dwords = 1280U * 4U * 4U,
++   .isp_max_tiles_in_flight = 1U,
++   .isp_samples_per_pixel = 1U,
++   .max_instances_per_pds_task = 32U,
++   .max_multisample = 4U,
++   .max_partitions = 8U,
++   .max_usc_tasks = 56U,
++   .num_clusters = 4U,
++   .num_raster_pipes = 1U,
++   .slc_cache_line_size_bits = 512U,
++   .tile_size_x = 32U,
++   .tile_size_y = 32U,
++   .tpu_parallel_instances = 4U,
++   .transform_feedback_query_bits = 32U,
++   .unified_store_depth = 256U,
++   .usc_itr_parallel_instances = 8U,
++   .usc_min_output_registers_per_pix = 2U,
++   .usc_slots = 32U,
++   .uvs_banks = 8U,
++   .uvs_pba_entries = 320U,
++   .uvs_vtx_entries = 288U,
++   .vdm_cam_size = 256U,
++};
++
++static const struct pvr_device_enhancements pvr_device_enhancements_1_72_4_12 = {
++   .has_ern35421 = false,
++};
++
++static const struct pvr_device_quirks pvr_device_quirks_1_72_4_12 = {
++   .has_brn44079 = true,
++   .has_brn47727 = true,
++   .has_brn48492 = true,
++   .has_brn48545 = true,
++   .has_brn49032 = true,
++   .has_brn51025 = true,
++   .has_brn51210 = true,
++   .has_brn52354 = true,
++   .has_brn52942 = true,
++   .has_brn66011 = true,
++   .has_brn70165 = true,
++   .has_brn74056 = true,
++};
++
++static const struct pvr_device_info pvr_device_info_1_72_4_12 = {
++   .ident = {
++      PVR_DEVICE_IDENT_1_V_4_12,
++      .b = 1,
++      .v = 72,
++      .n = 4,
++      .c = 12,
++   },
++   .features = pvr_device_features_1_V_4_12,
++   .enhancements = pvr_device_enhancements_1_72_4_12,
++   .quirks = pvr_device_quirks_1_72_4_12,
++};
++
++#endif /* G6430_H */

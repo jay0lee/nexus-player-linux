@@ -40,8 +40,24 @@
 #define MRFLD_GFX_SLC_LDO_MASK      0xC0U /* [7:6] SLC LDO rail */
 #define MRFLD_GFX_SSS_SHIFT         24U
 
+/* GFX_SS_PM1 frequency fields (bits [4:0]=target, bit 7=VALID, bits [28:24]=status) */
+#define MRFLD_IP_FREQ_VALID         0x80U
+#define MRFLD_IP_FREQ_MASK          0x1FU
+#define MRFLD_IP_FREQ_STAT_SHIFT    24U
+
+#define MRFLD_FREQ_200_MHZ          0x0FU
+#define MRFLD_FREQ_213_MHZ          0x0EU
+#define MRFLD_FREQ_266_MHZ          0x0BU
+#define MRFLD_FREQ_320_MHZ          0x09U
+#define MRFLD_FREQ_355_MHZ          0x08U
+#define MRFLD_FREQ_400_MHZ          0x07U
+#define MRFLD_FREQ_457_MHZ          0x06U
+#define MRFLD_FREQ_533_MHZ          0x05U
+
 int moorefield_gfx_power_up(void __iomem *wrapper_regs);
 int moorefield_gfx_power_down(void);
 void moorefield_gfx_dump_punit(const char *tag);
+int moorefield_gfx_get_freq_mhz(void);
+int moorefield_gfx_set_freq_mhz(u32 mhz, u32 *realized_mhz);
 
 #endif /* OPEN_ROGUE_MOOREFIELD_PWR_H */

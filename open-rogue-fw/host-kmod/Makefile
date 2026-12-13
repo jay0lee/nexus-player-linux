@@ -3,7 +3,7 @@ KDIR ?= /lib/modules/$(shell uname -r)/build
 EXTRA_SYMS := $(wildcard $(KDIR)/sound/Module.symvers) $(wildcard $(KDIR)/drivers/media/cec/Module.symvers)
 
 obj-m += fugu_rgx_drm.o fugu_led.o fugu_it8566_cec.o
-fugu_rgx_drm-y := moorefield_pwr.o fugu_rgx_kms.o fugu_hdmi_audio.o fugu_rgx_drm_main.o
+fugu_rgx_drm-y := moorefield_pwr.o fugu_rgx_kms.o fugu_hdmi_audio.o fugu_rgx_pvr.o fugu_rgx_drm_main.o
 
 ccflags-y += -fno-stack-protector -I$(src)/../firmware/include -I$(src)/../include/uapi
 

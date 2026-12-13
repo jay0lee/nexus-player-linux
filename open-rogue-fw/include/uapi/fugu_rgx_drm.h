@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-#define FUGU_RGX_DRM_ABI_VERSION    1U
+#define FUGU_RGX_DRM_ABI_VERSION    2U
 
 /*
  * Reserved GEM pseudo-handle representing the pre-mapped 1920x1080 32bpp
@@ -105,12 +105,13 @@ struct drm_fugu_tla_submit {
 	__u32 pad;
 };
 
-#define DRM_FUGU_GET_INFO       0x00
-#define DRM_FUGU_GEM_CREATE     0x01
-#define DRM_FUGU_GEM_MMAP       0x02
-#define DRM_FUGU_GEM_CPU_SYNC   0x03
-#define DRM_FUGU_WAIT_VBLANK    0x04
-#define DRM_FUGU_TLA_SUBMIT     0x05
+/* Placed at 0x30+ so 0x00..0x0D remain 100% compliant with upstream DRM_IOCTL_PVR_* */
+#define DRM_FUGU_GET_INFO       0x30
+#define DRM_FUGU_GEM_CREATE     0x31
+#define DRM_FUGU_GEM_MMAP       0x32
+#define DRM_FUGU_GEM_CPU_SYNC   0x33
+#define DRM_FUGU_WAIT_VBLANK    0x34
+#define DRM_FUGU_TLA_SUBMIT     0x35
 
 #define DRM_IOCTL_FUGU_GET_INFO \
 	DRM_IOR(DRM_COMMAND_BASE + DRM_FUGU_GET_INFO, struct drm_fugu_get_info)

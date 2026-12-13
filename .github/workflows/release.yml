@@ -19,6 +19,7 @@ permissions:
 
 env:
   UBOOT_TAG: v2027.01-rc4
+  MESA_COMMIT: e925789d72dfd3ea553630a49d0a7be9cb3c8211
 
 jobs:
   check-kernel:
@@ -263,26 +264,55 @@ jobs:
           if-no-files-found: error
 
   build-userspace:
-    name: Build Ubuntu 26.04 Xorg Driver & Tools (Silvermont-Safe)
+    name: Build Ubuntu 26.04 Mesa PowerVR Vulkan, Xorg Driver & Tools (Silvermont-Safe)
     runs-on: ubuntu-26.04
     needs: [check-kernel]
     if: needs.check-kernel.outputs.should_build == 'true'
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Ubuntu 26.04 graphics build dependencies
+      - name: Install Ubuntu 26.04 graphics & Mesa Vulkan build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config xserver-xorg-dev libdrm-dev \
-            libx11-dev libwayland-dev wayland-protocols
+            build-essential pkg-config git ca-certificates python3 \
+            python3-mako python3-yaml python3-packaging python3-ply \
+            meson ninja-build bison flex glslang-tools spirv-tools spirv-tools-dev \
+            libclc-22-dev llvm-22-dev libclang-22-dev libclang-cpp22-dev libllvmspirvlib-22-dev \
+            xserver-xorg-dev libdrm-dev libvulkan-dev libudev-dev libdisplay-info-dev \
+            libx11-dev libx11-xcb-dev libxcb-dri3-dev libxcb-present-dev libxcb-sync-dev \
+            libxcb-xfixes0-dev libxcb-glx0-dev libxcb-shm0-dev libxcb-randr0-dev \
+            libxshmfence-dev libxrandr-dev libxxf86vm-dev libxext-dev libxfixes-dev \
+            libwayland-dev wayland-protocols libwayland-egl-backend-dev \
+            libexpat1-dev zlib1g-dev libzstd-dev libelf-dev
 
-      - name: Build fugu_drv.so and tools (-march=x86-64 -mtune=silvermont) & verify no AVX
+      - name: Build fugu_drv.so, tools, and Mesa libvulkan_powervr_mesa.so (-march=x86-64 -mtune=silvermont)
         run: |
-          make -C open-rogue-fw/xorg-driver-fugu ISA_CFLAGS="-march=x86-64 -mtune=silvermont"
-          make -C open-rogue-fw/tools ISA_CFLAGS="-march=x86-64 -mtune=silvermont"
+          ISA_FLAGS="-march=x86-64 -mtune=silvermont -mno-avx -mno-avx2 -mno-bmi -mno-bmi2"
+          make -C open-rogue-fw/xorg-driver-fugu ISA_CFLAGS="$ISA_FLAGS"
+          make -C open-rogue-fw/tools ISA_CFLAGS="$ISA_FLAGS"
+
+          mkdir -p "$RUNNER_TEMP/mesa-src"
+          git -C "$RUNNER_TEMP/mesa-src" init
+          git -C "$RUNNER_TEMP/mesa-src" remote add origin https://gitlab.freedesktop.org/mesa/mesa.git
+          git -C "$RUNNER_TEMP/mesa-src" fetch --depth 1 origin "${MESA_COMMIT}"
+          git -C "$RUNNER_TEMP/mesa-src" checkout FETCH_HEAD
+          git -C "$RUNNER_TEMP/mesa-src" apply "$GITHUB_WORKSPACE/open-rogue-fw/mesa/0001-pvr-g6430-series6-support.patch"
+
+          CFLAGS="$ISA_FLAGS" CXXFLAGS="$ISA_FLAGS" meson setup "$RUNNER_TEMP/mesa-build" "$RUNNER_TEMP/mesa-src" \
+            -Dplatforms=x11,wayland \
+            -Dvulkan-drivers=imagination \
+            -Dgallium-drivers= \
+            -Dglx=disabled -Degl=disabled -Dgles1=disabled -Dgles2=disabled -Dopengl=false \
+            -Dllvm=enabled -Dshared-llvm=enabled -Dshader-cache=enabled -Dzstd=enabled \
+            -Dvalgrind=disabled -Dbuild-tests=false \
+            -Dprefix=/usr -Dlibdir=lib/x86_64-linux-gnu -Dbuildtype=release
+          ninja -C "$RUNNER_TEMP/mesa-build" src/imagination/vulkan/libvulkan_powervr_mesa.so
+          strip --strip-unneeded "$RUNNER_TEMP/mesa-build/src/imagination/vulkan/libvulkan_powervr_mesa.so"
+
           mkdir -p userspace-out
           cp open-rogue-fw/xorg-driver-fugu/fugu_drv.so userspace-out/
+          cp "$RUNNER_TEMP/mesa-build/src/imagination/vulkan/libvulkan_powervr_mesa.so" userspace-out/
           cp open-rogue-fw/tools/fugu_2d_bench \
              open-rogue-fw/tools/fugu_kms_test \
              open-rogue-fw/tools/fugu_wayland_demo \
@@ -290,11 +320,23 @@ jobs:
              userspace-out/
 
           # Guard against accidental x86-64-v3/v4 AVX/AVX-512 or BMI1/BMI2 instructions
-          if objdump -d userspace-out/* | grep -qE '%[yz]mm|\b(rorx|andn|shlx|sarx|shrx|mulx|bzhi|pdep|pext)\b'; then
-            echo "ERROR: x86-64-v3/v4 (AVX/BMI) instruction found in userspace binary (unsupported on Atom Z3560)!" >&2
-            exit 1
-          fi
-          echo "Verified: zero AVX/AVX-512/BMI instructions in Ubuntu 26.04 userspace binaries."
+          # (allowing only CPUID-gated blake3_* SIMD dispatch functions inside Mesa)
+          python3 - << 'PY'
+          import glob, re, subprocess, sys
+          pat = re.compile(r'%[yz]mm|\b(rorx|andn|shlx|sarx|shrx|mulx|bzhi|pdep|pext|vmov|vadd|vpxor)\b')
+          for path in sorted(glob.glob('userspace-out/*')):
+              out = subprocess.check_output(['objdump', '-d', path], text=True)
+              fn = ''
+              for line in out.splitlines():
+                  m = re.match(r'^[0-9a-f]+ <([^>]+)>:', line)
+                  if m:
+                      fn = m.group(1)
+                      continue
+                  if pat.search(line) and ('blake3_' not in fn or 'libvulkan_powervr_mesa.so' not in path):
+                      print(f'ERROR: unsupported AVX/BMI instruction in {path} ({fn}): {line.strip()}', file=sys.stderr)
+                      sys.exit(1)
+          print('Verified: zero unguarded AVX/AVX-512/BMI instructions in Ubuntu 26.04 userspace binaries.')
+          PY
           ls -lh userspace-out/
 
       - uses: actions/upload-artifact@v7
@@ -500,9 +542,9 @@ jobs:
 
           ### Included Ubuntu Packages (\`.deb\`)
 
-          - **\`fugu-support_${SUPPORT_VER}_amd64.deb\`** — Top-level board support package (depends on \`linux-image-fugu\` and \`xserver-xorg-video-fugu\`; configures HDMI ALSA audio, module autoloading, APT repo keyring, \`fugu-gui\`, and 1080p Wayland/X11 demos)
+          - **\`fugu-support_${SUPPORT_VER}_amd64.deb\`** — Top-level board support package (depends on \`linux-image-fugu\` and \`xserver-xorg-video-fugu\`; ships the Silvermont-safe PowerVR \`G6430\` Series 6 Vulkan 1.2 ICD + Zink OpenGL 3.2 / GLES 3.1 configuration, \`open-rogue-fw\` META2 firmware, HDMI ALSA audio, module autoloading, APT repo keyring, \`fugu-gui\`, and 1080p 2D/3D Wayland/X11 demos)
           - **\`linux-image-fugu_${UBUNTU_KVER}+fugu${PKG_REV}_amd64.deb\`** — Kernel metapackage tracking the latest Moorefield-patched Ubuntu 26.04 kernel
-          - **\`linux-image-${KREL}_${UBUNTU_KVER}+fugu${PKG_REV}_amd64.deb\`** — Ubuntu \`linux-source-7.0.0\` (\`${UBUNTU_KVER}\`) kernel, AppArmor 4, ALSA sound, and \`fugu_rgx_drm.ko\` (with embedded \`4.3 KiB\` Dual MIT/GPLv2 \`open-rogue-fw\` META2 firmware)
+          - **\`linux-image-${KREL}_${UBUNTU_KVER}+fugu${PKG_REV}_amd64.deb\`** — Ubuntu \`linux-source-7.0.0\` (\`${UBUNTU_KVER}\`) kernel, AppArmor 4, ALSA sound, and \`fugu_rgx_drm.ko\` (2D TLA + 3D/Compute \`drm/imagination\` UAPI + Atomic KMS + HAD v1 HDMI audio + embedded \`11.2 KiB\` Dual MIT/GPLv2 \`open-rogue-fw\` META2 firmware)
           - **\`xserver-xorg-video-fugu_${SUPPORT_VER}_amd64.deb\`** — Xorg 21.1 Atomic KMS + PowerVR G6430 2D EXA driver (\`fugu_drv.so\`)
           EOF
 

@@ -39,8 +39,7 @@ static int mrfld_msgbus_rw(u8 port, u32 reg, u32 *val, bool is_write)
 		return -ENODEV;
 
 	spin_lock_irqsave(&mrfld_msgbus_lock, flags);
-	if (mcrx)
-		pci_write_config_dword(root, MBI_MCRX_OFFSET, mcrx);
+	pci_write_config_dword(root, MBI_MCRX_OFFSET, mcrx);
 	if (is_write) {
 		pci_write_config_dword(root, MBI_MDR_OFFSET, *val);
 		pci_write_config_dword(root, MBI_MCR_OFFSET, mcr);
@@ -216,5 +215,106 @@ int moorefield_gfx_power_down(void)
 		ret = mrfld_set_island_mask(MRFLD_GFX_SDKCK_MASK, false);
 	mrfld_punit_unlock();
 
+	return ret;
+}
+
+struct mrfld_freq_entry {
+	u32 mhz;
+	u8 code;
+};
+
+static const struct mrfld_freq_entry mrfld_gpu_freqs[] = {
+	{ 200, MRFLD_FREQ_200_MHZ },
+	{ 213, MRFLD_FREQ_213_MHZ },
+	{ 266, MRFLD_FREQ_266_MHZ },
+	{ 320, MRFLD_FREQ_320_MHZ },
+	{ 355, MRFLD_FREQ_355_MHZ },
+	{ 400, MRFLD_FREQ_400_MHZ },
+	{ 457, MRFLD_FREQ_457_MHZ },
+	{ 533, MRFLD_FREQ_533_MHZ },
+};
+
+static u32 mrfld_freq_code_to_mhz(u32 code)
+{
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(mrfld_gpu_freqs); i++) {
+		if (mrfld_gpu_freqs[i].code == code)
+			return mrfld_gpu_freqs[i].mhz;
+	}
+	/* Fallback for Tangier/Moorefield PLL divider formula: 1600 / ((code + 1) / 2) */
+	if (code > 0 && code <= 0x1FU)
+		return 3200U / (code + 1U);
+	return 0;
+}
+
+static u8 mrfld_mhz_to_freq_code(u32 mhz)
+{
+	unsigned int i;
+	u8 best = MRFLD_FREQ_200_MHZ;
+
+	for (i = 0; i < ARRAY_SIZE(mrfld_gpu_freqs); i++) {
+		if (mrfld_gpu_freqs[i].mhz <= mhz)
+			best = mrfld_gpu_freqs[i].code;
+	}
+	return best;
+}
+
+static int mrfld_pm1_wait_locked(u32 *stat_code)
+{
+	u32 pm1 = 0;
+	int i, ret;
+
+	for (i = 0; i < 50000; i++) {
+		ret = mrfld_punit_read32(MRFLD_GFX_SS_PM1, &pm1);
+		if (ret)
+			return ret;
+		if ((pm1 & MRFLD_IP_FREQ_VALID) == 0U) {
+			if (stat_code)
+				*stat_code = (pm1 >> MRFLD_IP_FREQ_STAT_SHIFT) &
+					     MRFLD_IP_FREQ_MASK;
+			return 0;
+		}
+		udelay(10);
+	}
+	return -EBUSY;
+}
+
+int moorefield_gfx_get_freq_mhz(void)
+{
+	u32 pm1 = 0;
+	int ret;
+
+	mrfld_punit_lock();
+	ret = mrfld_punit_read32(MRFLD_GFX_SS_PM1, &pm1);
+	mrfld_punit_unlock();
+	if (ret)
+		return ret;
+
+	return (int)mrfld_freq_code_to_mhz((pm1 >> MRFLD_IP_FREQ_STAT_SHIFT) &
+					   MRFLD_IP_FREQ_MASK);
+}
+
+int moorefield_gfx_set_freq_mhz(u32 mhz, u32 *realized_mhz)
+{
+	u8 code = mrfld_mhz_to_freq_code(mhz);
+	u32 rlzd_code = 0;
+	int ret;
+
+	mrfld_punit_lock();
+	ret = mrfld_pm1_wait_locked(NULL);
+	if (ret)
+		goto out;
+
+	ret = mrfld_punit_write32(MRFLD_GFX_SS_PM1, MRFLD_IP_FREQ_VALID | code);
+	if (ret)
+		goto out;
+
+	ret = mrfld_pm1_wait_locked(&rlzd_code);
+	if (!ret && realized_mhz)
+		*realized_mhz = mrfld_freq_code_to_mhz(rlzd_code);
+
+out:
+	mrfld_punit_unlock();
 	return ret;
 }

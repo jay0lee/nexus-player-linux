@@ -594,8 +594,17 @@ static void fugu_crtc_atomic_disable(struct drm_crtc *crtc,
 	if (need_put)
 		drm_crtc_vblank_put(crtc);
 
-	fdev->saved_hdmib = readl(fdev->vdc + MRFLD_HDMIB);
-	writel(fdev->saved_hdmib & ~MRFLD_HDMIB_ENABLE, fdev->vdc + MRFLD_HDMIB);
+	/*
+	 * Keep MRFLD_HDMIB_ENABLE active so we never drop the bootloader-trained
+	 * Moorefield DPIO/HDMI PHY TMDS clock on CRTC transitions or shutdown.
+	 */
+	if (fdev->saved_hdmib) {
+		u32 hdmib = fdev->saved_hdmib | MRFLD_HDMIB_ENABLE;
+
+		if (!READ_ONCE(fdev->audio_irq_enabled))
+			hdmib &= ~MRFLD_HDMIB_AUDIO_ENABLE;
+		writel(hdmib, fdev->vdc + MRFLD_HDMIB);
+	}
 }
 
 static const struct drm_crtc_helper_funcs fugu_crtc_helper_funcs = {
@@ -648,8 +657,31 @@ static const struct drm_connector_funcs fugu_connector_funcs = {
 	.atomic_destroy_state = drm_atomic_helper_connector_destroy_state,
 };
 
+static struct drm_framebuffer *
+fugu_fb_create(struct drm_device *dev, struct drm_file *file_priv,
+	       const struct drm_format_info *info,
+	       const struct drm_mode_fb_cmd2 *mode_cmd)
+{
+	struct fugu_rgx_device *fdev = to_fugu_dev(dev);
+	struct drm_framebuffer *fb;
+	int ret;
+
+	fb = drm_gem_fb_create(dev, file_priv, info, mode_cmd);
+	if (IS_ERR(fb))
+		return fb;
+
+	if (fb->obj[0]) {
+		ret = fugu_gem_ensure_gtt_mapped(fdev, to_fugu_gem_obj(fb->obj[0]));
+		if (ret) {
+			drm_framebuffer_put(fb);
+			return ERR_PTR(ret);
+		}
+	}
+	return fb;
+}
+
 static const struct drm_mode_config_funcs fugu_mode_config_funcs = {
-	.fb_create = drm_gem_fb_create,
+	.fb_create = fugu_fb_create,
 	.atomic_check = drm_atomic_helper_check,
 	.atomic_commit = drm_atomic_helper_commit,
 };
@@ -692,6 +724,11 @@ static void fugu_read_boot_timings(struct fugu_rgx_device *fdev)
 	drm_mode_set_name(m);
 
 	fdev->saved_hdmib = readl(fdev->vdc + MRFLD_HDMIB);
+	if (!(fdev->saved_hdmib & MRFLD_HDMIB_ENABLE)) {
+		fdev->saved_hdmib |= MRFLD_HDMIB_ENABLE;
+		if (pipe == 1U)
+			fdev->saved_hdmib |= BIT(30);
+	}
 }
 
 int fugu_kms_init(struct fugu_rgx_device *fdev)
@@ -808,12 +845,32 @@ void fugu_kms_fini(struct fugu_rgx_device *fdev)
 	hrtimer_cancel(&fdev->vblank_fallback_timer);
 
 	if (fdev->vdc) {
+		u32 base = MRFLD_PIPE_BASE(pipe);
+		u32 w = fdev->scanout_width ? fdev->scanout_width : 1920U;
+		u32 h = fdev->scanout_height ? fdev->scanout_height : 1080U;
+		u32 stride = fdev->scanout_stride ? fdev->scanout_stride : (w * 4U);
+
+		/*
+		 * Restore the live boot stolen framebuffer at GTT offset 0 and keep
+		 * MRFLD_HDMIB_ENABLE active so module unload never blanks HDMI.
+		 */
 		writel(MRFLD_CURSOR_MODE_DISABLE, fdev->vdc + MRFLD_CUR_CNTR(pipe));
 		writel(0U, fdev->vdc + MRFLD_CUR_BASE(pipe));
-		writel(0U, fdev->vdc + MRFLD_PIPE_BASE(pipe) + MRFLD_DSP_LINOFF_OFF);
-		writel(0U, fdev->vdc + MRFLD_PIPE_BASE(pipe) + MRFLD_DSP_SURF_OFF);
+		writel(0U, fdev->vdc + base + MRFLD_DSP_POS_OFF);
+		writel(((h - 1U) << 16) | (w - 1U), fdev->vdc + base + MRFLD_DSP_SIZE_OFF);
+		writel(stride, fdev->vdc + base + MRFLD_DSP_STRIDE_OFF);
+		writel(MRFLD_DISPPLANE_ENABLE | MRFLD_DISPPLANE_BGRX888 | ((pipe & 3U) << 24),
+		       fdev->vdc + base + MRFLD_DSP_CNTR_OFF);
+		writel(0U, fdev->vdc + base + MRFLD_DSP_LINOFF_OFF);
+		writel(0U, fdev->vdc + base + MRFLD_DSP_TILEOFF_OFF);
+		writel(0U, fdev->vdc + base + MRFLD_DSP_SURF_OFF);
+		if (fdev->saved_hdmib)
+			writel((fdev->saved_hdmib | MRFLD_HDMIB_ENABLE) &
+			       ~MRFLD_HDMIB_AUDIO_ENABLE,
+			       fdev->vdc + MRFLD_HDMIB);
 		writel(0xFFFFFFFFU, fdev->vdc + PSB_INT_MASK_R);
 		writel(0U, fdev->vdc + PSB_INT_ENABLE_R);
+		(void)readl(fdev->vdc + PSB_INT_ENABLE_R);
 	}
 
 	if (fdev->cec_notifier) {

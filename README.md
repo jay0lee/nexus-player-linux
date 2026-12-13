@@ -11,7 +11,7 @@ Instead of being stuck on Android 8.0 and a 2014 Linux 3.10 kernel, this project
 ## What Works
 
 - **Ubuntu 26.04 LTS & Patched Ubuntu `7.0` Kernel:** Built from Ubuntu's official `7.0` kernel source plus our Nexus Player patches, with weekly updates via `sudo apt update && sudo apt upgrade`.
-- **1080p@60Hz HDMI Video & Audio:** Open-source PowerVR `G6430` display/2D driver and HDMI audio supporting Wayland and X11 desktops (Labwc, LXQt, XFCE) with a hardware cursor.
+- **1080p@60Hz HDMI 2D/3D Graphics & Audio:** Open-source PowerVR `G6430` (`BVNC 1.72.4.12`) Atomic KMS, 2D `TLA`, and 3D/Compute (`Vulkan 1.2` + `Zink` OpenGL `3.2` / OpenGL ES `3.1`) stack plus HDMI audio, accelerating Wayland (`labwc` `gles2`) and X11 (`EXA`) desktops with a hardware cursor.
 - **Standalone Boot & Recovery:** Boots directly from internal `8 GiB` storage, supports normal `sudo reboot`, and automatically falls back to recovery if a bad kernel fails to boot.
 - **Full CPU Performance & Thermals:** All 4 Atom cores scale smoothly from `500 MHz` (`~37°C` idle) to `1.83 GHz` (`~55°C` under load) with temperature monitoring.
 - **Single-Cable Micro-USB Access:** Plugging into another computer provides USB Ethernet (SSH) and a serial console — handy for headless setups.
@@ -28,7 +28,7 @@ Instead of being stuck on Android 8.0 and a 2014 Linux 3.10 kernel, this project
 | **Virtualization & Crypto** | Intel VT-x & AES-NI | **Working** | `/dev/kvm` and hardware AES acceleration |
 | **Internal Storage** | `8 GiB` eMMC | **Working** | `~5.8 GiB` usable root filesystem |
 | **RAM & Swap** | `1 GiB` LPDDR3 | **Working** | `~90 MiB` idle RAM + ZRAM swap |
-| **HDMI Display & GUI** | 1080p@60Hz HDMI + PowerVR `G6430` | **Working** | Wayland & X11 with 2D acceleration & HW cursor (no 3D OpenGL/Vulkan yet) |
+| **HDMI Display & GPU** | 1080p@60Hz HDMI + PowerVR `G6430` | **Working** | Atomic KMS + HW cursor + 2D `TLA` (`EXA`) + 3D/Compute (`Vulkan 1.2` + `Zink` OpenGL `3.2` / GLES `3.1`) |
 | **HDMI Audio** | Intel Moorefield HDMI Audio | **Working** | Standard ALSA audio output |
 | **Wi-Fi** | Broadcom `BCM4354` (5 GHz 802.11ac) | **Working** | Uses firmware extracted from your stock Android backup |
 | **Bluetooth 4.1** | Broadcom `BCM4354` | **Working** | Uses firmware extracted from your stock Android backup |
@@ -50,10 +50,10 @@ You can install in one of two ways:
 
 After installing the base system, you can run it headless (`~100 MiB` idle RAM) or follow **Step 5** of the [Installation Guide](docs/installation-guide.md#step-5-optional-install-a-lightweight-desktop-environment) to add a lightweight desktop suited for `1 GiB` RAM:
 
-- **Labwc (Wayland)** *(recommended — `~165 MiB` idle RAM)*
+- **Labwc (Wayland)** *(recommended — GPU-accelerated OpenGL ES compositing via Zink/Vulkan, `~190–275 MiB` idle RAM)*
 - **Minimal Lubuntu / LXQt (X11)**
 - **Minimal Xubuntu / XFCE (X11)**
-- **Ubuntu Desktop / GNOME (`ubuntu-desktop-minimal`, shown above)** *(works, though tight on `1 GiB` RAM and CPU-heavy without 3D acceleration — best treated as a showcase rather than a daily driver)*
+- **Ubuntu Desktop / GNOME (`ubuntu-desktop-minimal`, shown above)** *(works, though tight on `1 GiB` RAM — best treated as a showcase rather than a daily driver)*
 
 > [!NOTE]
 > **Wi-Fi/Bluetooth Firmware Not Included:** Proprietary Broadcom `BCM4354` firmware is not distributed in this repository. The [Installation Guide](docs/installation-guide.md) walks you through extracting it from your own device's stock Android backup.
@@ -68,8 +68,8 @@ For the technical details behind the port:
 - **[Boot Architecture & Recovery](docs/architecture.md)** — Boot flow, partition layout, and automatic boot-failure recovery.
 - **[U-Boot SFI → ACPI Bridge](docs/acpi-shim.md)** — How U-Boot exposes standard ACPI tables to mainline Linux kernels.
 - **[Ubuntu `7.0` Moorefield Kernel Patches](docs/kernel-patches.md)** — Hardware patches applied on top of Ubuntu's `7.0` kernel source.
-- **[Benchmarks & Validation](docs/benchmarks.md)** — Thermals, CPU/crypto/storage/USB benchmarks, and Raspberry Pi comparison.
-- **[Open-Source PowerVR `G6430` Graphics Stack](open-rogue-fw/README.md)** — Open-source GPU firmware, display/2D/audio drivers, and graphics benchmarks.
+- **[Benchmarks & Validation](docs/benchmarks.md)** — PowerVR `G6430` 2D/3D GPU benchmarks, thermals, CPU/crypto/storage/USB results, and Raspberry Pi comparison.
+- **[Open-Source PowerVR `G6430` Graphics Stack](open-rogue-fw/README.md)** — Open-source `META2` 2D/3D/Compute firmware, `drm/imagination` kernel bridge, Mesa Series 6 `Vulkan 1.2` patch, and Xorg/Wayland drivers.
 
 ---
 

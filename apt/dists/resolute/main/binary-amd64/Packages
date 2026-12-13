@@ -1,48 +1,28 @@
 Package: fugu-support
-Version: 2.1.1-2
+Version: 2.2.0-1
 Architecture: amd64
 Maintainer: Nexus Player Mainline Linux <fugu@localhost>
-Installed-Size: 324
+Installed-Size: 8820
 Depends: linux-image-fugu, xserver-xorg-video-fugu, initramfs-tools, zstd, systemd-zram-generator, iw
-Recommends: alsa-utils, bluez, wpasupplicant, wireless-regdb, netplan.io, systemd-timesyncd, libdrm2
+Recommends: alsa-utils, bluez, wpasupplicant, wireless-regdb, netplan.io, systemd-timesyncd, libdrm2, libvulkan1, libegl-mesa0, libgl1-mesa-dri, libgles2
 Conflicts: fugu-graphics-audio (<< 2.0.0)
 Replaces: fugu-graphics-audio (<< 2.0.0)
 Provides: fugu-graphics-audio
-Filename: pool/main/fugu-support_2.1.1-2_amd64.deb
-Size: 47010
-MD5sum: 846d9a2b0d89a6765ac6f4ac90ffa635
-SHA1: d56be032508bb1a03b2b74abb3a878a2977ad97b
-SHA256: 860b5aac607d40915cda00135a5c7db4165e957f164b6a4f724d9fd9f6ad02b3
+Filename: pool/main/fugu-support_2.2.0-1_amd64.deb
+Size: 2709180
+MD5sum: 83d13ec91d364d2c53d78cdfb8947fc1
+SHA1: 29a827e99ff8cf6846e4f1ddb2afe02b590c19e0
+SHA256: 5fbfc92335804cf5756a969ead7f5cc88c4f800022d72c026012d2d213968e3c
 Section: admin
 Priority: optional
-Description: Board support, initramfs hooks & APT repo for ASUS/Google Nexus Player
- Configures Moorefield HAD v1 HDMI ALSA audio (/etc/asound.conf), native
- Ubuntu initramfs-tools + U-Boot kernel sync hooks, systemd-zram-generator,
- USB composite gadget (ttyGS0 + usb0), udev Wi-Fi power-save tuning, cpu
- schedutil + PCI reboot tmpfiles, U-Boot watchdog bootguard clear, the signed
- Nexus Player Ubuntu 26.04 APT repository, and hardware demo utilities.
-
-Package: linux-image-7.0.14-48-fugu
-Version: 7.0.0-48.48+fugu3
-Architecture: amd64
-Maintainer: Nexus Player Mainline Linux <fugu@localhost>
-Installed-Size: 21788
-Replaces: fugu-graphics-audio (<< 2.0.0)
-Provides: linux-image, kvm-modules, wireguard-modules, fuse-module
-Filename: pool/main/linux-image-7.0.14-48-fugu_7.0.0-48.48+fugu3_amd64.deb
-Size: 13840450
-MD5sum: bbb358d23bedbfe935c446d257c76a76
-SHA1: d0b6e218447e0655a7d0ebac6c7f47742e947ce7
-SHA256: 9c5b076edc90cadcd0a155e74cfdc8dbd7bc076a0ca28f8f2307d2ed09bf7852
-Section: kernel
-Priority: optional
-Description: Ubuntu 26.04 Linux 7.0.14-48-fugu kernel & GPU/HDMI-audio modules for Nexus Player
- Built from Ubuntu's official linux-source-7.0.0 (7.0.0-48.48) with
- Intel Moorefield (Atom Z3560) platform support, Ubuntu AppArmor 4 LSM,
- 500-1833 MHz intel_pstate scaling, DWC3 Micro-USB composite gadget,
- Broadcom BCM4354 Wi-Fi/BT, modular ALSA sound, and the clean-room Dual
- MIT/GPLv2 PowerVR G6430 Atomic KMS + 2D TLA + HAD v1 HDMI audio driver
- (fugu_rgx_drm.ko with embedded open-rogue-fw META2 firmware).
+Description: Board support, PowerVR G6430 Vulkan/Zink & APT repo for Nexus Player
+ Configures PowerVR G6430 Series 6 Vulkan 1.2 ICD & Zink OpenGL 3.2 / GLES 3.1
+ acceleration, open-rogue-fw META2 firmware (/lib/firmware/powervr), Moorefield
+ HAD v1 HDMI ALSA audio (/etc/asound.conf + card 0 index), native Ubuntu
+ initramfs-tools + U-Boot kernel sync hooks, systemd-zram-generator, USB
+ composite gadget (ttyGS0 + usb0), udev Wi-Fi power-save tuning, cpu schedutil
+ + PCI reboot tmpfiles, U-Boot watchdog bootguard clear, the signed Nexus
+ Player Ubuntu 26.04 APT repository, and 2D/3D hardware demo utilities.
 
 Package: linux-image-7.0.14-48-fugu
 Version: 7.0.0-48.48+fugu4
@@ -88,25 +68,48 @@ Description: Ubuntu 26.04 Linux 7.0.14-48-fugu kernel & GPU/HDMI-audio modules f
  MIT/GPLv2 PowerVR G6430 Atomic KMS + 2D TLA + HAD v1 HDMI audio driver
  (fugu_rgx_drm.ko with embedded open-rogue-fw META2 firmware).
 
+Package: linux-image-7.0.14-48-fugu
+Version: 7.0.0-48.48+fugu6
+Architecture: amd64
+Maintainer: Nexus Player Mainline Linux <fugu@localhost>
+Installed-Size: 22024
+Replaces: fugu-graphics-audio (<< 2.0.0)
+Provides: linux-image, kvm-modules, wireguard-modules, fuse-module
+Filename: pool/main/linux-image-7.0.14-48-fugu_7.0.0-48.48+fugu6_amd64.deb
+Size: 13954560
+MD5sum: d2efa992fa3c88ba83167fd307eaf298
+SHA1: bf55bb24a18d02826c7b85a1c80d2dec52fe8800
+SHA256: f9f1da57e243e7626404f33ed848db0679359b47fa448b71c6e5fa3432ab619d
+Section: kernel
+Priority: optional
+Description: Ubuntu 26.04 Linux 7.0.14-48-fugu kernel & GPU/HDMI-audio modules for Nexus Player
+ Built from Ubuntu's official linux-source-7.0.0 (7.0.0-48.48) with
+ Intel Moorefield (Atom Z3560) platform support, Ubuntu AppArmor 4 LSM,
+ 500-1833 MHz intel_pstate scaling, DWC3 Micro-USB composite gadget,
+ Broadcom BCM4354 Wi-Fi/BT, modular ALSA sound, and the clean-room Dual
+ MIT/GPLv2 PowerVR G6430 Atomic KMS + 2D TLA + 3D/Compute (drm/imagination
+ UAPI) + HAD v1 HDMI audio driver (fugu_rgx_drm.ko with embedded
+ open-rogue-fw META2 firmware).
+
 Package: linux-image-fugu
-Version: 7.0.0-48.48+fugu5
+Version: 7.0.0-48.48+fugu6
 Architecture: amd64
 Maintainer: Nexus Player Mainline Linux <fugu@localhost>
 Installed-Size: 16
-Depends: linux-image-7.0.14-48-fugu (= 7.0.0-48.48+fugu5)
-Filename: pool/main/linux-image-fugu_7.0.0-48.48+fugu5_amd64.deb
-Size: 892
-MD5sum: 27f5e42c886fa90ec4546614344d2357
-SHA1: 56888f264b5f7ede8badec39f7777d8c208198a7
-SHA256: e2c5f687d87cf58cd7c820df6497f928e930e85a54805f877560f215ee4281b0
+Depends: linux-image-7.0.14-48-fugu (= 7.0.0-48.48+fugu6)
+Filename: pool/main/linux-image-fugu_7.0.0-48.48+fugu6_amd64.deb
+Size: 904
+MD5sum: 7f79e96d3069fae1b316b21fd8c085e2
+SHA1: 234e09f68dbabe8a43fc31297c2d60d3d0b8ba0e
+SHA256: fe77c716d41c1cdd55ffc8df32194f5e11682ce7d217b0c2a987fcc5ce27e473
 Section: kernel
 Priority: optional
 Description: Latest Ubuntu 26.04 Linux kernel for ASUS/Google Nexus Player (fugu)
  Metapackage that always depends on the latest Moorefield-patched Ubuntu 26.04
- Linux 7.0 kernel image and PowerVR G6430 KMS/2D/HDMI-audio modules.
+ Linux 7.0 kernel image and PowerVR G6430 KMS/2D/3D/Compute/HDMI-audio modules.
 
 Package: xserver-xorg-video-fugu
-Version: 2.1.1-2
+Version: 2.2.0-1
 Architecture: amd64
 Maintainer: Nexus Player Mainline Linux <fugu@localhost>
 Installed-Size: 100
@@ -114,11 +117,11 @@ Depends: libc6, libdrm2
 Recommends: xserver-xorg-core
 Conflicts: fugu-graphics-audio (<< 2.0.0)
 Replaces: fugu-graphics-audio (<< 2.0.0)
-Filename: pool/main/xserver-xorg-video-fugu_2.1.1-2_amd64.deb
+Filename: pool/main/xserver-xorg-video-fugu_2.2.0-1_amd64.deb
 Size: 19634
-MD5sum: 6ac2a7710346e0d4a35652766f5646bd
-SHA1: 72b44fcb24bf7c14900e8a68618bc9c1ae62e62e
-SHA256: 2d574c8f89b8491c275db658985553e123aaa1423c0da06342f8107a35148b7a
+MD5sum: 22cbb2740216c563cdd50b55e485de3d
+SHA1: cbb203f45c11c8b30e059315e82e7a3684b9260c
+SHA256: 3f7ac0dee333249a0d2f5f1dfad692ac0d5017f427c328d64e48f25ee6622a2f
 Section: x11
 Priority: optional
 Description: X.Org X server -- ASUS/Google Nexus Player PowerVR G6430 KMS/EXA driver

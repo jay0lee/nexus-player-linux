@@ -273,8 +273,8 @@ jobs:
 
       - name: Install Ubuntu 26.04 graphics & Mesa Vulkan build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get -o APT::Architecture-Variants="" update
+          sudo apt-get -o APT::Architecture-Variants="" install -y --no-install-recommends \
             build-essential pkg-config git ca-certificates python3 \
             python3-mako python3-yaml python3-packaging python3-ply \
             meson ninja-build bison flex glslang-tools spirv-tools spirv-tools-dev \
@@ -300,6 +300,7 @@ jobs:
           git -C "$RUNNER_TEMP/mesa-src" apply "$GITHUB_WORKSPACE/open-rogue-fw/mesa/0001-pvr-g6430-series6-support.patch"
 
           CFLAGS="$ISA_FLAGS" CXXFLAGS="$ISA_FLAGS" meson setup "$RUNNER_TEMP/mesa-build" "$RUNNER_TEMP/mesa-src" \
+            -Dc_args="$ISA_FLAGS" -Dcpp_args="$ISA_FLAGS" \
             -Dplatforms=x11,wayland \
             -Dvulkan-drivers=imagination \
             -Dgallium-drivers= \
@@ -308,7 +309,6 @@ jobs:
             -Dvalgrind=disabled -Dbuild-tests=false \
             -Dprefix=/usr -Dlibdir=lib/x86_64-linux-gnu -Dbuildtype=release
           ninja -C "$RUNNER_TEMP/mesa-build" src/imagination/vulkan/libvulkan_powervr_mesa.so
-          strip --strip-unneeded "$RUNNER_TEMP/mesa-build/src/imagination/vulkan/libvulkan_powervr_mesa.so"
 
           mkdir -p userspace-out
           cp open-rogue-fw/xorg-driver-fugu/fugu_drv.so userspace-out/
@@ -320,7 +320,7 @@ jobs:
              userspace-out/
 
           # Guard against accidental x86-64-v3/v4 AVX/AVX-512 or BMI1/BMI2 instructions
-          # (allowing only CPUID-gated blake3_* SIMD dispatch functions inside Mesa)
+          # BEFORE stripping local symbols so CPUID-gated blake3_* functions are identified.
           python3 - << 'PY'
           import glob, re, subprocess, sys
           pat = re.compile(r'%[yz]mm|\b(rorx|andn|shlx|sarx|shrx|mulx|bzhi|pdep|pext|vmov|vadd|vpxor)\b')
@@ -337,6 +337,8 @@ jobs:
                       sys.exit(1)
           print('Verified: zero unguarded AVX/AVX-512/BMI instructions in Ubuntu 26.04 userspace binaries.')
           PY
+
+          strip --strip-unneeded userspace-out/libvulkan_powervr_mesa.so
           ls -lh userspace-out/
 
       - uses: actions/upload-artifact@v7

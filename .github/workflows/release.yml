@@ -274,6 +274,10 @@ jobs:
       - name: Install Ubuntu 26.04 graphics & Mesa Vulkan build dependencies
         run: |
           sudo apt-get -o APT::Architecture-Variants="" update
+          # Replace pre-installed amd64v3 libc6/libc6-dev crt1.o so linked ELF binaries
+          # never inherit GNU_PROPERTY_X86_ISA_1_NEEDED: x86-64-v3 on Silvermont CPUs.
+          sudo apt-get -o APT::Architecture-Variants="" install -y --allow-downgrades --reinstall \
+            libc6:amd64 libc6-dev:amd64
           sudo apt-get -o APT::Architecture-Variants="" install -y --no-install-recommends \
             build-essential pkg-config git ca-certificates python3 \
             python3-mako python3-yaml python3-packaging python3-ply \
@@ -339,6 +343,12 @@ jobs:
           PY
 
           strip --strip-unneeded userspace-out/libvulkan_powervr_mesa.so
+          if readelf -n userspace-out/* | grep -qE 'x86-64-v[34]'; then
+            echo "ERROR: ELF .note.gnu.property requires x86-64-v3/v4 (unsupported on Silvermont)!" >&2
+            readelf -n userspace-out/*
+            exit 1
+          fi
+          echo "Verified: ELF .note.gnu.property is Silvermont x86-64-v2 compatible across all binaries."
           ls -lh userspace-out/
 
       - uses: actions/upload-artifact@v7

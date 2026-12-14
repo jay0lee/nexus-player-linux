@@ -4,7 +4,7 @@ Turn a 2014 **ASUS/Google Nexus Player (`fugu`)** into a quiet, fanless **Ubuntu
 
 Instead of being stuck on Android 8.0 and a 2014 Linux 3.10 kernel, this project runs standard Ubuntu 26.04 LTS on a **Linux `7.0`** kernel compiled from Ubuntu's kernel source with our Nexus Player hardware patches.
 
-![Nexus Player running Ubuntu 26.04 LTS (GNOME 50 Wayland) at 1080p@60Hz with Google Chrome, fastfetch in Ptyxis, and GNOME System Monitor](docs/images/fugu-ubuntu-desktop.png)
+![Nexus Player running Ubuntu 26.04 LTS (Labwc Wayland) at 1080p@60Hz on PowerVR G6430 (Vulkan 1.2 + Zink OpenGL 3.2) with Google Chrome, fastfetch in foot, Yamagi Quake II, and glmark2 3D jellyfish](docs/images/fugu-desktop-3d-hero.png)
 
 ---
 
@@ -50,10 +50,10 @@ You can install in one of two ways:
 
 After installing the base system, you can run it headless (`~100 MiB` idle RAM) or follow **Step 5** of the [Installation Guide](docs/installation-guide.md#step-5-optional-install-a-lightweight-desktop-environment) to add a lightweight desktop suited for `1 GiB` RAM:
 
-- **Labwc (Wayland)** *(recommended — GPU-accelerated OpenGL ES compositing via Zink/Vulkan, `~190–275 MiB` idle RAM)*
+- **Labwc (Wayland, shown above)** *(recommended — GPU-accelerated OpenGL ES compositing via Zink/Vulkan, `~190–275 MiB` idle RAM)*
 - **Minimal Lubuntu / LXQt (X11)**
 - **Minimal Xubuntu / XFCE (X11)**
-- **Ubuntu Desktop / GNOME (`ubuntu-desktop-minimal`, shown above)** *(works, though tight on `1 GiB` RAM — best treated as a showcase rather than a daily driver)*
+- **Ubuntu Desktop / GNOME (`ubuntu-desktop-minimal`)** *(works, though tight on `1 GiB` RAM — best treated as a showcase rather than a daily driver)*
 
 > [!NOTE]
 > **Wi-Fi/Bluetooth Firmware Not Included:** Proprietary Broadcom `BCM4354` firmware is not distributed in this repository. The [Installation Guide](docs/installation-guide.md) walks you through extracting it from your own device's stock Android backup.
